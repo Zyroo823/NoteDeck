@@ -12,7 +12,6 @@ import { SettingsView } from "@/src/components/SettingsView";
 import { AdminView } from "@/src/components/AdminView";
 import { GenerateModal } from "@/src/components/GenerateModal";
 import { FolderView } from "@/src/components/FolderView";
-import { PracticeTestView } from "@/src/components/PracticeTestView";
 import { LegalPage, NotFoundPage } from "@/src/components/LegalPages";
 import { HelpView } from "@/src/components/HelpView";
 import { NotificationsView } from "@/src/components/NotificationsView";
@@ -208,13 +207,13 @@ export default function App() {
         onOpenGenerate={() => setGenerateOpen(true)} />;
     }
 
-    if (pathname === "/library") {
-      const initialTab =
-        typeParam === "sets" ? "sets" : typeParam === "guides" ? "guides" : "all";
+    if (pathname === "/library" || pathname === "/practice-test") {
+      const activeTab = pathname === "/practice-test" ? "practice"
+        : typeParam === "sets" || typeParam === "guides" || typeParam === "activities" ? typeParam : "all";
       return (
         <LibraryView
           initialQuery={searchQuery}
-          initialTab={initialTab}
+          activeTab={activeTab}
           onNavigate={navigate}
           onOpenGenerate={() => setGenerateOpen(true)}
         />
@@ -223,10 +222,6 @@ export default function App() {
 
     if (pathname === "/sets/new") {
       return <SetFormView mode="create" onNavigate={navigate} />;
-    }
-
-    if (pathname === "/practice-test") {
-      return <PracticeTestView onNavigate={navigate} />;
     }
 
     const folderMatch = pathname.match(/^\/folders\/([^/]+)$/);

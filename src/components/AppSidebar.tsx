@@ -15,6 +15,7 @@ const sidebarSurface = "border-slate-200 bg-white dark:border-slate-800 dark:bg-
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500";
 const navItem = "relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium";
 const sectionLabel = "mb-1.5 px-3 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400";
+const soonBadge = "ml-auto rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-[#1C2336] dark:text-slate-300";
 
 export function AppSidebar({ folders, foldersFailed, currentPath, mobileOpen, onMobileClose, onNavigate }: AppSidebarProps) {
   const drawer = useRef<HTMLDialogElement>(null);
@@ -22,7 +23,7 @@ export function AppSidebar({ folders, foldersFailed, currentPath, mobileOpen, on
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
   const { searchParams } = url;
   const libraryType = searchParams.get("type");
-  const activePath = pathname === "/library" && (libraryType === "sets" || libraryType === "guides")
+  const activePath = pathname === "/library" && (libraryType === "sets" || libraryType === "guides" || libraryType === "activities")
     ? `/library?type=${libraryType}`
     : pathname.startsWith("/study-groups/") ? "/study-groups" : pathname;
 
@@ -58,12 +59,12 @@ export function AppSidebar({ folders, foldersFailed, currentPath, mobileOpen, on
       <span className={`${navItem} text-slate-500 dark:text-slate-400`}>
         {icon}
         <span>{label}</span>
-        <span className="ml-auto rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-[#1C2336] dark:text-slate-300">Soon</span>
+        <span className={soonBadge}>Soon</span>
       </span>
     );
   }
 
-  function navLink(path: string, label: string, icon: ReactNode) {
+  function navLink(path: string, label: string, icon: ReactNode, badge?: string) {
     const active = activePath === path;
     return (
       <a href={path} onClick={(event) => navigate(event, path)} aria-current={active ? "page" : undefined}
@@ -75,6 +76,7 @@ export function AppSidebar({ folders, foldersFailed, currentPath, mobileOpen, on
         }`}>
         {icon}
         <span className="min-w-0 truncate">{label}</span>
+        {badge && <span className={soonBadge}>{badge}</span>}
       </a>
     );
   }
@@ -100,7 +102,7 @@ export function AppSidebar({ folders, foldersFailed, currentPath, mobileOpen, on
           <li>{navLink("/library?type=sets", "Flashcards", <Layers aria-hidden="true" className={iconClass} />)}</li>
           <li>{navLink("/library?type=guides", "Study guides", <FileText aria-hidden="true" className={iconClass} />)}</li>
           <li>{navLink("/practice-test", "Practice Test", <ClipboardCheck aria-hidden="true" className={iconClass} />)}</li>
-          <li>{comingSoon("Activities", <Activity aria-hidden="true" className={iconClass} />)}</li>
+          <li>{navLink("/library?type=activities", "Activities", <Activity aria-hidden="true" className={iconClass} />, "Soon")}</li>
         </ul>
       </div>
       <div>
