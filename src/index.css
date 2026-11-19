@@ -128,8 +128,10 @@ html:has(.assistant-frame) {
 
 @media (width < 48rem) {
   .assistant-frame:has(.mobile-navigation-dock) {
-    --assistant-bottom: calc(var(--mobile-nav-content-height) + 1px + env(safe-area-inset-bottom, 0px) + 0.75rem);
+    --assistant-dock: calc(var(--mobile-nav-content-height) + 1px + env(safe-area-inset-bottom, 0px));
   }
+
+  .assistant-frame:has(.mobile-navigation-dock) > .assistant-launcher { display: none; }
 }
 
 @media (min-width: 48rem) {

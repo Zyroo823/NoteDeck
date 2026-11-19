@@ -298,7 +298,7 @@ export function AppShell({
         <a href="/cookies" className="hover:underline focus-visible:underline">Cookie Policy</a>
       </footer>
       <MobileNavigation folders={folders} foldersFailed={foldersFailed} currentPath={currentPath} onNavigate={onNavigate}
-        searchQuery={searchQuery} onSearch={searchLibrary} createActions={createActions}
+        searchQuery={searchQuery} createActions={createActions}
         onOpenPanel={() => { setCreateOpen(false); setProfileOpen(false); }} />
     </div>
   );
