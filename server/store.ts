@@ -42,6 +42,15 @@ export interface FolderRecord {
   name: string;
 }
 
+export interface StudyGroupRecord {
+  id: string;
+  name: string;
+  ownerId: string;
+  memberIds: string[];
+  inviteCode: string;
+  createdAt: string;
+}
+
 export interface CardRecord {
   id: string;
   setId: string;
@@ -93,6 +102,7 @@ export interface GenerationJobRecord {
 export interface DatabaseState {
   users: UserRecord[];
   folders?: FolderRecord[];
+  studyGroups?: StudyGroupRecord[];
   studySets: StudySetRecord[];
   cards: CardRecord[];
   studyGuides: StudyGuideRecord[];

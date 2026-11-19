@@ -52,6 +52,18 @@ export interface FolderSummary {
   name: string;
 }
 
+export interface StudyGroupSummary {
+  id: string;
+  name: string;
+  isOwner: boolean;
+  memberCount: number;
+}
+
+export interface StudyGroupDetail extends StudyGroupSummary {
+  inviteCode?: string;
+  members: { id: string; name: string; isOwner: boolean }[];
+}
+
 export interface QuizAttemptSummary {
   id: string;
   score: number;
