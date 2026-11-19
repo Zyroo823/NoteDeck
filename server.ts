@@ -38,7 +38,9 @@ import {
   type UserRecord,
 } from "./server/store";
 import { extractFromUploadedFiles, UploadContentError, type ExtractedSourcePayload } from "./server/extract";
-import { answerStudyQuestion, captureStudySource, generateStudyMaterials, isGeminiUnavailable } from "./server/ai";
+import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateStudyMaterials, isGeminiUnavailable } from "./server/ai";
+import { buildAssistantContext } from "./server/assistant-context";
+import { assistantRequestSchema } from "./src/chatbot/assistant";
 import { registerGoogleAuth } from "./server/google-auth";
 import { rateLimit } from "./server/rate-limit";
 import { DELETION_COOKIE, SESSION_COOKIE, hasDeletionProof, requireSameOrigin, route, setSecurityHeaders } from "./server/security";
@@ -149,6 +151,45 @@ async function startServer() {
   const chatsInProgress = new Set<string>();
   app.use(cookieParser(process.env.SESSION_SECRET));
   app.use(express.json({ limit: "2mb" }));
+
+  const assistantRequests = new Set<string>();
+  app.post("/api/assistant", requireAuth,
+    rateLimit("assistant", 8, "Too many assistant messages. Try again in a minute.", (req: AuthedRequest) => req.userId!),
+    route(async (req: AuthedRequest, res) => {
+      res.set("Cache-Control", "private, no-store");
+      const parsed = assistantRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Send a message of 1,000 characters or fewer." });
+        return;
+      }
+      const { question, material, history } = parsed.data;
+      const userId = req.userId!;
+      const context = material ? buildAssistantContext(req.db!, userId, material) : null;
+      if (material && context === null) {
+        res.status(404).json({ error: "This study material is unavailable. Open a set or guide from your Library." });
+        return;
+      }
+      if (assistantRequests.has(userId)) {
+        res.status(429).json({ error: "The assistant is already answering a message. Try again shortly." });
+        return;
+      }
+      assistantRequests.add(userId);
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      res.once("close", abort);
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
+        const answer = await answerAssistantQuestion(question, context, history, signal);
+        if (!controller.signal.aborted) res.json({ answer });
+      } catch {
+        if (!controller.signal.aborted) {
+          res.status(503).json({ error: "The assistant couldn’t respond right now. Try again in a moment." });
+        }
+      } finally {
+        res.off("close", abort);
+        assistantRequests.delete(userId);
+      }
+    }));
 
   // --- Auth Routes ---
   app.post("/api/auth/signup", rateLimit("signup", 10, "Too many signup attempts. Wait a minute and try again."), route(async (req: AuthedRequest, res) => {
