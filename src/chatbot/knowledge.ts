@@ -36,6 +36,11 @@ export const assistantFaq = [
     answer: "**Ask AI** is the chat tab inside a flashcard set. It answers from that set's saved notes or cards, and its conversation is saved with the set. **NoteDeck Assistant** is available throughout the app. It answers NoteDeck questions and can also help with the set or guide you have open. Its conversation stays in the current page session.",
   },
   {
+    question: "How do study groups work?",
+    topic: /study group|invite code|join.*group/i,
+    answer: "Open **Study groups** from the sidebar. Create a group and share its invite code privately, or use **Join with a code** to join a friend's group. Members see the group name and other members' display names. Personal study materials stay in each member's library.",
+  },
+  {
     question: "What do the AI chat features use?",
     topic: /privacy|ask ai|assistant|my notes|data/i,
     answer: "The assistant can answer from the saved set or study guide you have open. Its conversation stays in the current page session. If you send a question while signed in, NoteDeck sends it, limited recent chat turns, and relevant material to Google Gemini. The separate **Ask AI** tab keeps its chat with the set.",

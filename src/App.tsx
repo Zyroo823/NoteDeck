@@ -16,6 +16,7 @@ import { PracticeTestView } from "@/src/components/PracticeTestView";
 import { LegalPage, NotFoundPage } from "@/src/components/LegalPages";
 import { HelpView } from "@/src/components/HelpView";
 import { NotificationsView } from "@/src/components/NotificationsView";
+import { StudyGroupsView, StudyGroupView } from "@/src/components/StudyGroupsView";
 import { useNotifications } from "@/src/lib/useNotifications";
 import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
@@ -31,8 +32,8 @@ function readCurrentUrlPath(): string {
 }
 
 function isKnownPath(pathname: string): boolean {
-  return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/settings", "/help", "/notifications", "/admin", "/sets/new"].includes(pathname) ||
-    /^\/(?:sets\/[^/]+(?:\/edit)?|guides\/[^/]+|folders\/[^/]+)$/.test(pathname);
+  return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/settings", "/help", "/notifications", "/admin", "/sets/new", "/study-groups"].includes(pathname) ||
+    /^\/(?:sets\/[^/]+(?:\/edit)?|guides\/[^/]+|folders\/[^/]+|study-groups\/[^/]+)$/.test(pathname);
 }
 
 export default function App() {
@@ -189,6 +190,15 @@ export default function App() {
 
   function renderMainRoute() {
     if (pathname === "/help") return <HelpView />;
+
+    if (pathname === "/study-groups") {
+      return <StudyGroupsView onOpenGroup={(id) => navigate(`/study-groups/${encodeURIComponent(id)}`)} />;
+    }
+
+    const groupMatch = pathname.match(/^\/study-groups\/([^/]+)$/);
+    if (groupMatch) {
+      return <StudyGroupView key={groupMatch[1]} groupId={groupMatch[1]} onBack={() => navigate("/study-groups")} />;
+    }
 
     if (pathname === "/notifications") {
       return <NotificationsView inbox={notifications.inbox} error={notifications.error} saving={notifications.saving}
