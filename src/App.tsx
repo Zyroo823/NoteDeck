@@ -15,6 +15,8 @@ import { FolderView } from "@/src/components/FolderView";
 import { PracticeTestView } from "@/src/components/PracticeTestView";
 import { LegalPage, NotFoundPage } from "@/src/components/LegalPages";
 import { HelpView } from "@/src/components/HelpView";
+import { NotificationsView } from "@/src/components/NotificationsView";
+import { useNotifications } from "@/src/lib/useNotifications";
 import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
 
@@ -29,7 +31,7 @@ function readCurrentUrlPath(): string {
 }
 
 function isKnownPath(pathname: string): boolean {
-  return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/settings", "/help", "/admin", "/sets/new"].includes(pathname) ||
+  return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/settings", "/help", "/notifications", "/admin", "/sets/new"].includes(pathname) ||
     /^\/(?:sets\/[^/]+(?:\/edit)?|guides\/[^/]+|folders\/[^/]+)$/.test(pathname);
 }
 
@@ -50,6 +52,7 @@ export default function App() {
   const [folderRetry, setFolderRetry] = useState(0);
   const pageRef = useRef<HTMLDivElement>(null);
   const userId = user?.id;
+  const notifications = useNotifications(userId, currentPath);
 
   const navigate = useCallback((nextPath: string) => {
     window.history.pushState({}, "", nextPath);
@@ -187,6 +190,14 @@ export default function App() {
   function renderMainRoute() {
     if (pathname === "/help") return <HelpView />;
 
+    if (pathname === "/notifications") {
+      return <NotificationsView inbox={notifications.inbox} error={notifications.error} saving={notifications.saving}
+        onRefresh={() => void notifications.update()}
+        onMarkRead={(ids) => void notifications.update(ids)}
+        onOpenSet={(setId) => navigate(`/sets/${encodeURIComponent(setId)}`)}
+        onOpenGenerate={() => setGenerateOpen(true)} />;
+    }
+
     if (pathname === "/library") {
       const initialTab =
         typeParam === "sets" ? "sets" : typeParam === "guides" ? "guides" : "all";
@@ -312,6 +323,8 @@ export default function App() {
         onNavigate={navigate}
         onOpenGenerate={() => setGenerateOpen(true)}
         onLogout={handleLogout}
+        unreadNotifications={notifications.inbox?.unreadCount ?? 0}
+        onRefreshNotifications={() => void notifications.update()}
       >
         {renderMainRoute()}
       </AppShell>
