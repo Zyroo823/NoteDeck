@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import {
   BookOpen,
   ClipboardCheck,
+  FileLock2,
   Folder,
   Layers,
+  LifeBuoy,
   LogOut,
   Moon,
   PanelLeftOpen,
@@ -269,6 +271,19 @@ export function AppShell({
                       <Moon className="h-4 w-4 text-slate-600" />
                     )}
                     {theme === "dark" ? "Light mode" : "Dark mode"}
+                  </button>
+                </div>
+
+                <div role="group" aria-label="Privacy and support" className="border-t border-slate-200 py-1 dark:border-slate-800">
+                  <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); onNavigate("/privacy"); }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#1C2336]">
+                    <FileLock2 aria-hidden="true" className="h-4 w-4 text-slate-600 dark:text-slate-400" />
+                    Privacy Policy
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); onNavigate("/help"); }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#1C2336]">
+                    <LifeBuoy aria-hidden="true" className="h-4 w-4 text-slate-600 dark:text-slate-400" />
+                    Help and Feedback
                   </button>
                 </div>
 

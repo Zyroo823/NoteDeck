@@ -14,6 +14,7 @@ import { GenerateModal } from "@/src/components/GenerateModal";
 import { FolderView } from "@/src/components/FolderView";
 import { PracticeTestView } from "@/src/components/PracticeTestView";
 import { LegalPage, NotFoundPage } from "@/src/components/LegalPages";
+import { HelpView } from "@/src/components/HelpView";
 import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
 
@@ -28,7 +29,7 @@ function readCurrentUrlPath(): string {
 }
 
 function isKnownPath(pathname: string): boolean {
-  return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/settings", "/admin", "/sets/new"].includes(pathname) ||
+  return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/settings", "/help", "/admin", "/sets/new"].includes(pathname) ||
     /^\/(?:sets\/[^/]+(?:\/edit)?|guides\/[^/]+|folders\/[^/]+)$/.test(pathname);
 }
 
@@ -184,6 +185,8 @@ export default function App() {
   const currentFolders = folderList?.userId === user.id ? folderList : null;
 
   function renderMainRoute() {
+    if (pathname === "/help") return <HelpView />;
+
     if (pathname === "/library") {
       const initialTab =
         typeParam === "sets" ? "sets" : typeParam === "guides" ? "guides" : "all";
