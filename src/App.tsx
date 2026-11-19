@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { AuthScreen } from "@/src/components/AuthScreen";
 import { AppShell } from "@/src/components/AppShell";
@@ -14,6 +14,7 @@ import { GenerateModal } from "@/src/components/GenerateModal";
 import { FolderView } from "@/src/components/FolderView";
 import { PracticeTestView } from "@/src/components/PracticeTestView";
 import { LegalPage, NotFoundPage } from "@/src/components/LegalPages";
+import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
 
 function getInitialTheme(): "dark" | "light" {
@@ -46,12 +47,15 @@ export default function App() {
     failed?: boolean;
   } | null>(null);
   const [folderRetry, setFolderRetry] = useState(0);
+  const pageRef = useRef<HTMLDivElement>(null);
   const userId = user?.id;
 
   const navigate = useCallback((nextPath: string) => {
     window.history.pushState({}, "", nextPath);
     setCurrentPath(nextPath);
+    if (nextPath === "/login") setAuthMode("login");
     window.scrollTo({ top: 0, behavior: "instant" });
+    pageRef.current?.scrollTo({ top: 0, behavior: "instant" });
   }, []);
 
   useEffect(() => {
@@ -131,28 +135,31 @@ export default function App() {
   const parsedUrl = new URL(currentPath, "http://localhost");
   const pathname = parsedUrl.pathname.replace(/\/+$/, "") || "/";
 
-  if (pathname === "/privacy" || pathname === "/terms" || pathname === "/cookies") {
-    const document = pathname.slice(1) as "privacy" | "terms" | "cookies";
-    return <LegalPage document={document} />;
+  function withAssistant(page: ReactNode) {
+    return <AssistantFrame pageRef={pageRef} pathname={pathname} userId={userId} onNavigate={navigate}>{page}</AssistantFrame>;
   }
 
+  if (pathname === "/privacy" || pathname === "/terms" || pathname === "/cookies") {
+    const document = pathname.slice(1) as "privacy" | "terms" | "cookies";
+    return withAssistant(<LegalPage document={document} />);
+  }
 
   if (!isKnownPath(pathname)) {
-    return <NotFoundPage onHome={() => navigate("/")} />;
+    return withAssistant(<NotFoundPage onHome={() => navigate("/")} />);
   }
 
   if (checkingAuth) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-[#0B0E17]">
-        <Loader2 className="h-8 w-8 animate-spin text-[#5B6CFA]"/>
+        <Loader2 className="h-8 w-8 animate-spin text-[#5B6CFA]" />
       </div>
     );
   }
 
-  if (!user && pathname === "/") return <LandingPage theme={theme} onToggleTheme={toggleTheme} />;
+  if (!user && pathname === "/") return withAssistant(<LandingPage theme={theme} onToggleTheme={toggleTheme} />);
 
   if (!user) {
-    return (
+    return withAssistant(
       <AuthScreen
         mode={authMode}
         theme={theme}
@@ -289,7 +296,7 @@ export default function App() {
     return <NotFoundPage onHome={() => navigate("/")} />;
   }
 
-  return (
+  return withAssistant(
     <>
       <AppShell
         user={user}
