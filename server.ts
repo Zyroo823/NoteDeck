@@ -11,6 +11,7 @@ import {
   folderItemInputSchema,
   folderNameSchema,
   loginSchema,
+  markNotificationsReadSchema,
   pastedTextSchema,
   profileUpdateSchema,
   quizAttemptInputSchema,
@@ -40,6 +41,7 @@ import {
 import { extractFromUploadedFiles, UploadContentError, type ExtractedSourcePayload } from "./server/extract";
 import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateStudyMaterials, isGeminiUnavailable } from "./server/ai";
 import { buildAssistantContext } from "./server/assistant-context";
+import { getNotificationInbox, markNotificationsRead } from "./server/notifications";
 import { assistantRequestSchema } from "./src/chatbot/assistant";
 import { registerGoogleAuth } from "./server/google-auth";
 import { rateLimit } from "./server/rate-limit";
@@ -317,8 +319,8 @@ async function startServer() {
       quizAttempts: db.quizAttempts.filter((record) => record.userId === user.id),
       generationJobs: db.generationJobs
         .filter((record) => record.userId === user.id)
-        .map(({ id, status, sourceKind, previewResult, studySource, resultSetId, resultGuideId, createdAt, updatedAt }) =>
-          ({ id, status, sourceKind, previewResult, studySource, resultSetId, resultGuideId, createdAt, updatedAt })),
+        .map(({ id, status, sourceKind, previewResult, studySource, resultSetId, resultGuideId, createdAt, updatedAt, notificationRead }) =>
+          ({ id, status, sourceKind, previewResult, studySource, resultSetId, resultGuideId, createdAt, updatedAt, notificationRead })),
     };
 
     res.set({
@@ -971,6 +973,24 @@ async function startServer() {
     res.json({ ok: true });
   }));
 
+  app.get("/api/notifications", requireAuth, (req: AuthedRequest, res) => {
+    res.set("Cache-Control", "private, no-store");
+    res.json(getNotificationInbox(req.db!, req.userId!));
+  });
+
+  app.patch("/api/notifications/read", requireAuth, route(async (req: AuthedRequest, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const parsed = markNotificationsReadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Select notifications to mark as read." });
+      return;
+    }
+    const db = req.db!;
+    const userId = req.userId!;
+    if (markNotificationsRead(db, userId, parsed.data.ids)) await writeDb(db);
+    res.json(getNotificationInbox(db, userId));
+  }));
+
   // --- Quiz Attempts ---
   app.post("/api/attempts", requireAuth, route(async (req: AuthedRequest, res) => {
     const parsed = quizAttemptInputSchema.safeParse(req.body);
@@ -1238,7 +1258,7 @@ async function startServer() {
       res.status(404).json({ error: "API route not found." });
     });
     app.get("*", (_req, res) => {
-      const knownPage = /^\/(?:$|login\/?$|signup\/?$|privacy\/?$|terms\/?$|cookies\/?$|library\/?$|practice-test\/?$|settings\/?$|help\/?$|admin\/?$|sets\/new\/?$|sets\/[^/]+(?:\/edit)?\/?$|guides\/[^/]+\/?$|folders\/[^/]+\/?$)/.test(_req.path);
+      const knownPage = /^\/(?:$|login\/?$|signup\/?$|privacy\/?$|terms\/?$|cookies\/?$|library\/?$|practice-test\/?$|settings\/?$|help\/?$|notifications\/?$|admin\/?$|sets\/new\/?$|sets\/[^/]+(?:\/edit)?\/?$|guides\/[^/]+\/?$|folders\/[^/]+\/?$)/.test(_req.path);
       res.status(knownPage ? 200 : 404).sendFile(path.join(distDir, "index.html"));
     });
   }

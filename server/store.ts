@@ -71,6 +71,7 @@ export interface QuizAttemptRecord {
   score: number;
   total: number;
   createdAt: string;
+  notificationRead?: boolean;
 }
 
 export interface GenerationJobRecord {
@@ -86,6 +87,7 @@ export interface GenerationJobRecord {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+  notificationRead?: boolean;
 }
 
 export interface DatabaseState {

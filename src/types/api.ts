@@ -59,6 +59,21 @@ export interface QuizAttemptSummary {
   createdAt: string;
 }
 
+export interface StudyNotification {
+  id: string;
+  kind: "quiz" | "generation-saved" | "generation-failed";
+  title: string;
+  description: string;
+  createdAt: string;
+  read: boolean;
+  setId?: string;
+}
+
+export interface NotificationInbox {
+  notifications: StudyNotification[];
+  unreadCount: number;
+}
+
 export interface StudySetDetail {
   set: {
     id: string;
