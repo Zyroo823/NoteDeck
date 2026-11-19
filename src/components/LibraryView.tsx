@@ -3,6 +3,12 @@ import { FileText, Layers, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import type { LibraryGuideSummary, LibrarySetSummary } from "@/src/types/api";
 
+const libraryTabs = [
+  { value: "all", label: "All" },
+  { value: "sets", label: "Flashcards" },
+  { value: "guides", label: "Study guides" },
+] as const;
+
 interface LibraryViewProps {
   initialQuery: string;
   initialTab: "all" | "sets" | "guides";
@@ -136,54 +142,33 @@ export function LibraryView({
         </div>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div
-          className="inline-flex rounded-xl bg-slate-200/70 p-1 dark:bg-[#141926]"
-          role="tablist"
-          aria-label="Library category filter"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "all"}
-            onClick={() => setActiveTab("all")}
-            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition ${
-              activeTab === "all"
-                ? "bg-white text-slate-900 shadow-sm dark:bg-[#1C2336] dark:text-white"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-            }`}
-          >
-            All
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex max-w-full flex-wrap items-center self-start rounded-xl bg-slate-200/70 p-1 dark:bg-[#141926]">
+          <div role="tablist" aria-label="Library category filter" className="flex max-w-full flex-wrap">
+            {libraryTabs.map(({ value, label }) => (
+              <button key={value} type="button" role="tab" aria-selected={activeTab === value}
+                onClick={() => setActiveTab(value)}
+                className={`rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition ${
+                  activeTab === value
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-[#1C2336] dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                }`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => onNavigate("/practice-test")}
+            className="rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap text-slate-600 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+            Practice Test
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "sets"}
-            onClick={() => setActiveTab("sets")}
-            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition ${
-              activeTab === "sets"
-                ? "bg-white text-slate-900 shadow-sm dark:bg-[#1C2336] dark:text-white"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-            }`}
-          >
-            Flashcards
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "guides"}
-            onClick={() => setActiveTab("guides")}
-            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition ${
-              activeTab === "guides"
-                ? "bg-white text-slate-900 shadow-sm dark:bg-[#1C2336] dark:text-white"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-            }`}
-          >
-            Study guides
+          <button type="button" disabled
+            className="inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap text-slate-600 dark:text-slate-400">
+            Activities
+            <span className="rounded-md bg-slate-300/50 px-1.5 py-0.5 text-xs text-slate-700 dark:bg-[#1C2336] dark:text-slate-300">Soon</span>
           </button>
         </div>
 
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full shrink-0 sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             type="search"
