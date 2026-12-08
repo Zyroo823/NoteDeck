@@ -1,4 +1,7 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@import "./components/reward-shop.css";
+@source ".";
+@source "../index.html";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
@@ -146,4 +149,9 @@ html:has(.assistant-frame) {
     height: min(35rem, calc(100dvh - var(--assistant-bottom) - var(--assistant-lift) - 1rem));
     border-radius: 1rem;
   }
+}
+
+html:has(#study-panel-test:not([hidden]) .assessment-progress),
+.assistant-frame > .assistant-page:has(#study-panel-test:not([hidden]) .assessment-progress) {
+  scroll-padding-top: 8rem;
 }

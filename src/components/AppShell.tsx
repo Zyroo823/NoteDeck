@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Bell,
+  CircleStar,
+  CircleUserRound,
   ClipboardCheck,
   FileLock2,
   Folder,
@@ -18,6 +20,7 @@ import {
 import type { AuthUser, FolderSummary } from "@/src/types/api";
 import { AppSidebar } from "@/src/components/AppSidebar";
 import { MobileNavigation } from "@/src/components/MobileNavigation";
+import { ProfileAvatar } from "@/src/components/ProfileAvatar";
 
 interface AppShellProps {
   user: AuthUser;
@@ -52,6 +55,23 @@ export function AppShell({
 }: AppShellProps) {
   const [searchInput, setSearchInput] = useState(searchQuery);
   const [createOpen, setCreateOpen] = useState(false);
+  const [balance, setBalance] = useState<number>();
+  useEffect(() => {
+    let controller: AbortController;
+    function refresh() {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      fetch("/api/points", { signal }).then(async response => {
+        if (!response.ok) throw new Error();
+        const wallet = await response.json();
+        if (!signal.aborted) setBalance(wallet.balance);
+      }).catch(() => { if (!signal.aborted) setBalance(undefined); });
+    }
+    refresh();
+    window.addEventListener("study-wallet-updated", refresh);
+    return () => { controller.abort(); window.removeEventListener("study-wallet-updated", refresh); };
+  }, [user.id, currentPath]);
   const [profileOpen, setProfileOpen] = useState(false);
 
   const createRef = useRef<HTMLDivElement | null>(null);
@@ -118,7 +138,6 @@ export function AppShell({
     ));
   }
 
-  const initialLetter = user.name.trim().slice(0, 1).toUpperCase() || "S";
 
   return (
     <div className="flex min-h-dvh flex-col bg-slate-50 text-slate-900 dark:bg-[#0B0E17] dark:text-slate-100">
@@ -154,6 +173,10 @@ export function AppShell({
         </form>
 
         <div className="flex items-center gap-2 shrink-0">
+          <span role="img" aria-label={balance === undefined ? "Points balance unavailable" : "Points balance: " + balance}
+            className="inline-flex h-8 w-20 items-center justify-center gap-1 rounded-full bg-slate-100 text-xs font-semibold tabular-nums dark:bg-[#1C2336]">
+            <CircleStar size={14} aria-hidden="true" />{balance ?? "—"}
+          </span>
           <div className="relative hidden md:block" ref={createRef}>
             <button
               type="button"
@@ -191,7 +214,7 @@ export function AppShell({
               aria-expanded={profileOpen}
               className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-slate-200 text-sm font-bold text-slate-800 transition hover:border-[#5B6CFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:border-slate-700 dark:bg-[#1C2336] dark:text-slate-100"
             >
-              {initialLetter}
+              <ProfileAvatar name={user.name} avatarId={user.avatarId} frameId={user.frameId} className="size-full text-sm" />
               {unreadNotifications > 0 && <span aria-hidden="true" className="absolute right-0 top-0 size-2.5 rounded-full border border-white bg-indigo-600 dark:border-[#1C2336] dark:bg-indigo-300" />}
             </button>
 
@@ -199,14 +222,22 @@ export function AppShell({
               <div
                 role="menu"
                 aria-label="Profile menu"
-                className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-[#141926]"
+                className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-[#141926]"
               >
-                <div className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
-                  <p className="truncate text-sm font-semibold">{user.name}</p>
-                  <p className="truncate text-xs text-slate-600 dark:text-slate-400">{user.email}</p>
+                <div className="flex items-center gap-3 border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
+                  <ProfileAvatar name={user.name} avatarId={user.avatarId} frameId={user.frameId} className="size-9 text-sm" />
+                  <div className="min-w-0">
+                    <p className="wrap-anywhere text-sm font-semibold">{user.name}</p>
+                    <p className="wrap-anywhere text-xs text-slate-600 dark:text-slate-400">{user.email}</p>
+                  </div>
                 </div>
 
                 <div className="py-1">
+                  <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); onNavigate("/profile"); }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#1C2336]">
+                    <CircleUserRound aria-hidden="true" className="size-4 text-slate-600 dark:text-slate-400" />
+                    Study profile
+                  </button>
                   {user.role === "admin" && (
                     <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); onNavigate("/admin"); }}
                       className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#1C2336]">

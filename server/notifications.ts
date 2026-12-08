@@ -1,3 +1,4 @@
+import { describeAssessment } from "./assessments";
 import { NOTIFICATION_INBOX_LIMIT } from "../src/lib/schemas";
 import type { NotificationInbox, StudyNotification } from "../src/types/api";
 import type { DatabaseState, GenerationJobRecord, QuizAttemptRecord } from "./store";
@@ -10,10 +11,12 @@ function recentNotifications(db: DatabaseState, userId: string) {
     if (attempt.userId !== userId) continue;
     const set = sets.get(attempt.setId);
     if (!set) continue;
+    const { label, mode } = describeAssessment(attempt);
     entries.push({ source: attempt, notification: {
       id: `quiz:${attempt.id}`,
       kind: "quiz",
-      title: "Quiz completed",
+      title: `${label} completed`,
+      assessmentMode: mode,
       description: `${set.title} · ${attempt.score} of ${attempt.total} correct`,
       read: attempt.notificationRead === true,
       createdAt: attempt.createdAt,

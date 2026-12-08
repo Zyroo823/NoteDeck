@@ -1,10 +1,19 @@
+import { resolveEquipped } from "./src/lib/cosmeticCatalog";
 import "dotenv/config";
 import crypto from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cookieParser from "cookie-parser";
 import multer from "multer";
-import { createServer as createViteServer } from "vite";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { AssessmentError, describeAssessment, exportAssessments, loadAssessment, startAssessment, submitAssessment } from "./server/assessments";
+import { canPlayMatch } from "./src/lib/matchRound";
+import { prepareSprintSet } from "./src/lib/sprint/eligibility";
+import { startRound, finishRound } from "./server/match-rounds";
+import { startSprintRound, finishSprintRound } from "./server/sprint-rounds";
+import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
+import { readWallet } from "./server/wallet";
+import { mockTestSource } from "./server/generated-test";
 import {
   cardInputSchema,
   accountDeletionSchema,
@@ -14,7 +23,6 @@ import {
   markNotificationsReadSchema,
   pastedTextSchema,
   profileUpdateSchema,
-  quizAttemptInputSchema,
   saveGeneratedResultSchema,
   signupSchema,
   studyChatInputSchema,
@@ -42,7 +50,7 @@ import {
   type UserRecord,
 } from "./server/store";
 import { extractFromUploadedFiles, UploadContentError, type ExtractedSourcePayload } from "./server/extract";
-import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateStudyMaterials, isGeminiUnavailable } from "./server/ai";
+import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateMockTest, generateStudyMaterials, isGeminiUnavailable } from "./server/ai";
 import { buildAssistantContext } from "./server/assistant-context";
 import { getNotificationInbox, markNotificationsRead } from "./server/notifications";
 import { assistantRequestSchema } from "./src/chatbot/assistant";
@@ -52,6 +60,7 @@ import { DELETION_COOKIE, SESSION_COOKIE, hasDeletionProof, requireSameOrigin, r
 import { openStudyData } from "./server/study-data";
 import { MAX_GROUPS_PER_MEMBER, MAX_STUDY_GROUP_MEMBERS, newStudyGroupInviteCode, removeUserFromStudyGroups, studyGroupDetail, studyGroupsForUser, summarizeStudyGroup } from "./server/study-groups";
 import { TERMS_VERSION } from "./src/lib/legal";
+import { equipCosmetic, purchaseCosmetic, studyProfile, WalletError } from "./server/wallet";
 
 const COOKIE_NAME = SESSION_COOKIE;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -103,13 +112,15 @@ const requireAuth = route(async (req: AuthedRequest, res, next) => {
 });
 
 function publicUser(user: UserRecord) {
+  const equipped = resolveEquipped(user.equippedCosmetics);
   return {
     id: user.id, name: user.name, email: user.email, role: user.role ?? "user",
     hasPassword: Boolean(user.passwordHash), hasGoogle: Boolean(user.googleSubject),
+    avatarId: equipped.avatar, frameId: equipped.frame,
   };
 }
-function publicStudySet({ studySource, chatTurns, ...set }: StudySetRecord) {
-  return set;
+function publicStudySet({ studySource, chatTurns, pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest, ...set }: StudySetRecord) {
+  return { ...set, hasGeneratedTest: Boolean(generatedTest?.length), hasMockTest: Boolean(mockTest?.length) };
 }
 
 function isLastActiveAdmin(user: UserRecord, users: UserRecord[]): boolean {
@@ -145,11 +156,7 @@ async function updateGenerationJob(userId: string, jobId: string, update: Partia
   return false;
 }
 
-async function startServer() {
-  if (process.env.NODE_ENV === "production" && (process.env.SESSION_SECRET?.trim().length ?? 0) < 32) {
-    throw new Error("Production requires a SESSION_SECRET of at least 32 characters.");
-  }
-  await initializeStorage();
+export function createApiApp() {
   const app = express();
   app.disable("x-powered-by");
   app.use(setSecurityHeaders);
@@ -301,6 +308,38 @@ async function startServer() {
     res.json({ user: publicUser(user) });
   }));
 
+  app.get("/api/profile", requireAuth, route((req: AuthedRequest, res) => {
+    const db = req.db!;
+    const user = db.users.find(record => record.id === req.userId)!;
+    res.set("Cache-Control", "private, no-store");
+    res.json(studyProfile(db, user));
+  }));
+
+  function writeCosmetic(change: typeof purchaseCosmetic) {
+    return route(async (req: AuthedRequest, res) => {
+      let db = req.db!;
+      for (let pass = 0; ; pass++) {
+        const user = db.users.find(record => record.id === req.userId)!;
+        const changed = change(db, user, req.body);
+        try {
+          if (changed) await writeDb(db);
+        } catch (error) {
+          if (!(error instanceof StoreConflict) || pass >= 2) throw error;
+          db = await readDb();
+          if (verifySessionToken(req.cookies?.[COOKIE_NAME], db) !== req.userId) {
+            throw new WalletError(401, "Please log in again.");
+          }
+          continue;
+        }
+        res.set("Cache-Control", "private, no-store");
+        res.json(studyProfile(db, user));
+        return;
+      }
+    });
+  }
+  app.post("/api/profile/cosmetics/purchase", requireAuth, writeCosmetic(purchaseCosmetic));
+  app.patch("/api/profile/cosmetics/equip", requireAuth, writeCosmetic(equipCosmetic));
+
   app.get("/api/account/export", requireAuth, route(async (req: AuthedRequest, res) => {
     const db = req.db ?? await readDb();
     const user = db.users.find((record) => record.id === req.userId);
@@ -310,6 +349,9 @@ async function startServer() {
     }
 
     const studySets = db.studySets.filter((record) => record.userId === user.id);
+    const quizAttempts = db.quizAttempts.filter(record => record.userId === user.id);
+    const transactions = (db.pointTransactions ?? []).filter(entry => entry.userId === user.id);
+    const { wallet, equipped, cosmetics } = studyProfile(db, user);
     const setIds = new Set(studySets.map((record) => record.id));
     const exportData = {
       exportedAt: new Date().toISOString(),
@@ -323,10 +365,18 @@ async function startServer() {
       },
       folders: (db.folders ?? []).filter((record) => record.userId === user.id),
       studyGroups: studyGroupsForUser(db, user.id).map(({ id, name, ownerId, createdAt }) => ({ id, name, isOwner: ownerId === user.id, createdAt })),
-      studySets,
+      studySets: studySets.map(({ pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest, ...set }) => set),
       cards: db.cards.filter((record) => setIds.has(record.setId)),
       studyGuides: db.studyGuides.filter((record) => record.userId === user.id),
-      quizAttempts: db.quizAttempts.filter((record) => record.userId === user.id),
+      quizAttempts: quizAttempts.map(({ evidence, ...summary }) => summary),
+      assessments: exportAssessments(studySets, quizAttempts, transactions),
+      matchRounds: (db.matchRounds ?? []).filter(r => r.userId === user.id)
+        .map(({ tiles, signature, userId, ...round }) => round),
+      sprintRounds: (db.sprintRounds ?? []).filter(r => r.userId === user.id)
+        .map(({ keys, userId, ...round }) => round),
+      wallet,
+      equippedCosmetics: equipped,
+      ownedCosmetics: cosmetics.filter(item => item.owned).map(item => item.id),
       generationJobs: db.generationJobs
         .filter((record) => record.userId === user.id)
         .map(({ id, status, sourceKind, previewResult, studySource, resultSetId, resultGuideId, createdAt, updatedAt, notificationRead }) =>
@@ -377,6 +427,9 @@ async function startServer() {
     db.cards = db.cards.filter((record) => !setIds.has(record.setId));
     db.studyGuides = db.studyGuides.filter((record) => record.userId !== user.id);
     db.quizAttempts = db.quizAttempts.filter((record) => record.userId !== user.id);
+    db.pointTransactions = db.pointTransactions?.filter(entry => entry.userId !== user.id);
+    db.matchRounds = db.matchRounds?.filter(entry => entry.userId !== user.id);
+    db.sprintRounds = db.sprintRounds?.filter(entry => entry.userId !== user.id);
     db.generationJobs = db.generationJobs.filter((record) => record.userId !== user.id);
     db.adminAudit = (db.adminAudit ?? []).filter((record) => record.actorId !== user.id && record.targetId !== user.id);
     await writeDb(db);
@@ -476,6 +529,8 @@ async function startServer() {
         title: set.title,
         cardCount,
         lastScorePct,
+        lastAssessmentMode: latestAttempt && describeAssessment(latestAttempt).mode,
+        lastAssessmentLabel: latestAttempt && describeAssessment(latestAttempt).label,
         updatedAt: set.updatedAt,
       };
     });
@@ -510,15 +565,22 @@ async function startServer() {
     const sets = db.studySets
       .filter((s) => s.userId === userId && (!q || s.title.toLowerCase().includes(q)))
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .map((s) => ({
-        id: s.id,
-        folderId: s.folderId ?? null,
-        title: s.title,
-        sourceType: s.sourceType,
-        cardCount: db.cards.filter((c) => c.setId === s.id).length,
-        createdAt: s.createdAt,
-        updatedAt: s.updatedAt,
-      }));
+      .map((set) => {
+        const cards = db.cards.filter(card => card.setId === set.id);
+        return {
+          id: set.id,
+          folderId: set.folderId ?? null,
+          title: set.title,
+          sourceType: set.sourceType,
+          cardCount: cards.length,
+          canMatch: canPlayMatch(cards),
+          sprintEligibility: prepareSprintSet(cards).eligibility,
+          canStartTest: Boolean(set.generatedTest?.length),
+          canMockTest: Boolean(set.mockTest?.length || mockTestSource(set, cards).length >= 30),
+          createdAt: set.createdAt,
+          updatedAt: set.updatedAt,
+        };
+      });
 
     const guides = db.studyGuides
       .filter((g) => g.userId === userId && (!q || g.title.toLowerCase().includes(q)))
@@ -790,7 +852,11 @@ async function startServer() {
     const attempts = db.quizAttempts
       .filter((a) => a.setId === set.id && a.userId === req.userId)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, 5);
+      .slice(0, 5)
+      .map(row => {
+        const { evidence, ...summary } = row;
+        return { ...summary, label: describeAssessment(row).label, verified: Boolean(evidence) };
+      });
 
     res.json({
       set: publicStudySet(set),
@@ -848,6 +914,8 @@ async function startServer() {
     db.studySets.splice(idx, 1);
     db.cards = db.cards.filter((c) => c.setId !== setId);
     db.quizAttempts = db.quizAttempts.filter((a) => a.setId !== setId);
+    db.matchRounds = db.matchRounds.filter(r => r.setId !== setId);
+    db.sprintRounds = db.sprintRounds.filter(r => r.setId !== setId);
     for (const guide of db.studyGuides) {
       if (guide.setId === setId) {
         guide.setId = null;
@@ -1120,39 +1188,114 @@ async function startServer() {
     res.json(getNotificationInbox(db, userId));
   }));
 
-  // --- Quiz Attempts ---
-  app.post("/api/attempts", requireAuth, route(async (req: AuthedRequest, res) => {
-    const parsed = quizAttemptInputSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: "Invalid quiz attempt payload" });
-      return;
-    }
-
-    const { data: db, save } = openStudyData(req.userId!, req.db!);
-    const set = db.studySets.find(
-      (s) => s.id === parsed.data.setId && s.userId === req.userId
-    );
-    if (!set) {
-      res.status(404).json({ error: "Study set not found." });
-      return;
-    }
-
-    const attempt = {
-      id: `attempt-${crypto.randomUUID()}`,
-      userId: req.userId!,
-      setId: set.id,
-      attemptType: "set_test" as const,
-      score: Math.min(parsed.data.score, parsed.data.total),
-      total: parsed.data.total,
-      createdAt: new Date().toISOString(),
-    };
-
-    db.quizAttempts.push(attempt);
-    set.updatedAt = new Date().toISOString();
-    await save();
-
-    res.status(201).json({ attempt });
+  // --- Assessments ---
+  app.use("/api/assessments", requireAuth, (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+  });
+  app.get("/api/assessments/:id", route((req: AuthedRequest, res) => {
+    const { data } = openStudyData(req.userId!, req.db!);
+    res.json(loadAssessment(data, req.params.id));
   }));
+  function assessmentWrite<T>(change: (data: ReturnType<typeof openStudyData>["data"], req: AuthedRequest) => { view: T; created: boolean; status?: number }) {
+    return route(async (req: AuthedRequest, res) => {
+      for (let pass = 0; ; pass++) {
+        const { data, save } = openStudyData(req.userId!, req.db!);
+        const { view, created, status } = change(data, req);
+        try {
+          if (created) await save();
+        } catch (error) {
+          if (!(error instanceof StoreConflict) || pass >= 2) throw error;
+          req.db = await readDb();
+          if (verifySessionToken(req.cookies?.[COOKIE_NAME], req.db) !== req.userId) {
+            throw new AssessmentError(401, "Please log in again.");
+          }
+          continue;
+        }
+        res.set("Cache-Control", "private, no-store").status(status ?? (created ? 201 : 200)).json(view);
+        return;
+      }
+    });
+  }
+  app.post("/api/assessments", assessmentWrite((data, req) => startAssessment(data, req.body)));
+  const roundLimit = (bucket: string) => rateLimit(bucket, 20, "Too many Match requests. Try again in a minute.", (req: AuthedRequest) => req.userId!);
+  const sprintLimit = (bucket: string) => rateLimit(bucket, 20, "Too many Sprint requests. Try again in a minute.", (req: AuthedRequest) => req.userId!);
+  app.post("/api/sprint/rounds", requireAuth, sprintLimit("sprint-start"),
+    assessmentWrite((data, req) => startSprintRound(data, req.userId!, req.body)));
+  app.post("/api/sprint/rounds/:id/finish", requireAuth, sprintLimit("sprint-finish"), assessmentWrite((data, req) => {
+    const result = finishSprintRound(data, req.userId!, req.params.id, req.body);
+    const reason = result.view.reason;
+    return { ...result, status: reason === "expired" ? 410 : reason === "invalid_answers" ? 400 : reason === "too_fast" ? 422 : 200 };
+  }));
+  app.post("/api/match/rounds", requireAuth, roundLimit("match-start"),
+    assessmentWrite((data, req) => startRound(data, req.userId!, req.body)));
+  app.post("/api/match/rounds/:id/finish", requireAuth, roundLimit("match-finish"), assessmentWrite((data, req) => {
+    const result = finishRound(data, req.params.id, req.body);
+    const reason = result.view.awardedReason;
+    return { ...result, status: reason === "expired" ? 410 : reason === "invalid_moves" ? 400 : 200 };
+  }));
+  app.get("/api/points", requireAuth, route((req: AuthedRequest, res) => {
+    const wallet = readWallet(req.db!, req.userId!);
+    const day = new Date().toISOString().slice(0,10);
+    const todayEarned = wallet.transactions.reduce((sum,t) => sum + (t.kind !== "purchase" && t.createdAt.startsWith(day) ? t.amount : 0),0);
+    res.set("Cache-Control","private, no-store").json({ balance: wallet.availablePoints, todayEarned,
+      dailyCap: DAILY_STUDY_POINT_LIMIT, recent: wallet.transactions.slice(0,20) });
+  }));
+  app.post("/api/assessments/:id/submit", assessmentWrite((data, req) => submitAssessment(data, req.params.id, req.body)));
+
+  const mockGenerationInProgress = new Set<string>();
+  app.post("/api/sets/:id/mock-test", requireAuth,
+    rateLimit("generate-mock", 4, "Too many Mock Test requests. Try again in a minute.", (req: AuthedRequest) => req.userId!),
+    route(async (req: AuthedRequest, res) => {
+      res.set("Cache-Control", "private, no-store");
+      const userId = req.userId!;
+      const setId = req.params.id;
+      const initial = openStudyData(userId, req.db!).data;
+      const set = initial.studySets.find(s => s.id === setId);
+      if (!set) throw new AssessmentError(404, "Study set not found.");
+      if (set.mockTest?.length) { res.json({ ready: true }); return; }
+      const source = mockTestSource(set, initial.cards);
+      if (source.length < 30) throw new AssessmentError(422, "Add more study material before generating a Mock Test.");
+      if (mockGenerationInProgress.has(userId)) {
+        throw new AssessmentError(409, "A Mock Test is already generating. Try again shortly.");
+      }
+      mockGenerationInProgress.add(userId);
+      try {
+        const generated = await generateMockTest(source).catch(() => {
+          throw new AssessmentError(502, "Couldn't generate a valid Mock Test. Try again.");
+        });
+        if (!generated.length) throw new AssessmentError(422, "This set needs more material for a scenario-based Mock Test.");
+
+        for (let pass = 0; ; pass++) {
+          const snapshot = await readDb();
+          if (verifySessionToken(req.cookies?.[COOKIE_NAME], snapshot) !== userId) {
+            throw new AssessmentError(401, "Please log in again.");
+          }
+          const { data, save } = openStudyData(userId, snapshot);
+          const current = data.studySets.find(s => s.id === setId);
+          if (!current) throw new AssessmentError(404, "Study set not found.");
+          if (current.mockTest?.length) { res.json({ ready: true }); return; }
+          if (mockTestSource(current, data.cards) !== source) {
+            throw new AssessmentError(409, "Your study material changed. Generate the Mock Test again.");
+          }
+          current.mockTest = generated;
+          try {
+            await save();
+          } catch (error) {
+            if (!(error instanceof StoreConflict) || pass >= 2) throw error;
+            continue;
+          }
+          res.status(201).json({ ready: true });
+          return;
+        }
+      } finally {
+        mockGenerationInProgress.delete(userId);
+      }
+    }));
+
+  app.post("/api/attempts", requireAuth, (_req, res) => {
+    res.status(410).json({ error: "Refresh NoteDeck to start a server-graded test." });
+  });
 
   // --- AI Generation ---
   const uploadRateLimit = rateLimit("upload", 4, "Too many file uploads. Wait a minute and try again.", (req: AuthedRequest) => req.userId!);
@@ -1265,7 +1408,9 @@ async function startServer() {
           const result = await generateStudyMaterials(sourcePayload, async (stepMessage) => {
             if (!await updateGenerationJob(userId, jobId, { stepMessage })) throw new Error("Generation was cancelled.");
           });
-          await updateGenerationJob(userId, jobId, { status: "done", stepMessage: "Ready to review", previewResult: result, studySource });
+          await updateGenerationJob(userId, jobId, {
+            status: "done", stepMessage: "Ready to review", previewResult: result.preview, generatedTest: result.generatedTest, studySource,
+          });
         } catch (error) {
           await updateGenerationJob(userId, jobId, {
             status: "failed", stepMessage: "Failed",
@@ -1287,7 +1432,7 @@ async function startServer() {
       res.status(404).json({ error: "Generation job not found." });
       return;
     }
-    const { studySource, ...previewJob } = job;
+    const { studySource, generatedTest, ...previewJob } = job;
     res.json({ job: previewJob });
   });
 
@@ -1331,6 +1476,7 @@ async function startServer() {
       title: cleanTitle,
       sourceType: "ai",
       studySource: job.studySource,
+      generatedTest: job.generatedTest,
       createdAt: now,
       updatedAt: now,
     });
@@ -1367,14 +1513,38 @@ async function startServer() {
     job.resultSetId = setId;
     job.resultGuideId = guideId;
     delete job.studySource;
+    delete job.generatedTest;
     job.updatedAt = now;
     await save();
 
     res.status(201).json({ setId, guideId });
   }));
 
+  app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) { next(error); return; }
+    if (error instanceof AssessmentError || error instanceof WalletError || error instanceof StoreConflict) {
+      res.status(error instanceof StoreConflict ? 409 : error.status).json({ error: error.message });
+      return;
+    }
+    const status = (error as { status?: number } | null)?.status;
+    if (status === 400 || status === 413) {
+      res.status(status).json({ error: status === 413 ? "Request is too large." : "Invalid request." });
+      return;
+    }
+    res.status(500).json({ error: "Something went wrong. Please try again." });
+  });
+  return app;
+}
+
+async function startServer() {
+  if (process.env.NODE_ENV === "production" && (process.env.SESSION_SECRET?.trim().length ?? 0) < 32) {
+    throw new Error("Production requires a SESSION_SECRET of at least 32 characters.");
+  }
+  await initializeStorage();
+  const app = createApiApp();
   // --- Vite / Static Frontend ---
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -1387,24 +1557,10 @@ async function startServer() {
       res.status(404).json({ error: "API route not found." });
     });
     app.get("*", (_req, res) => {
-      const knownPage = /^\/(?:$|login\/?$|signup\/?$|privacy\/?$|terms\/?$|cookies\/?$|library\/?$|practice-test\/?$|settings\/?$|help\/?$|notifications\/?$|admin\/?$|study-groups(?:\/[^/]+)?\/?$|sets\/new\/?$|sets\/[^/]+(?:\/edit)?\/?$|guides\/[^/]+\/?$|folders\/[^/]+\/?$)/.test(_req.path);
+      const knownPage = /^\/(?:$|login\/?$|signup\/?$|privacy\/?$|terms\/?$|cookies\/?$|library\/?$|practice-test\/?$|games\/?$|mock-test\/?$|profile\/?$|settings\/?$|help\/?$|notifications\/?$|admin\/?$|study-groups(?:\/[^/]+)?\/?$|sets\/new\/?$|sets\/[^/]+(?:\/(?:edit|match|sprint))?\/?$|guides\/[^/]+\/?$|folders\/[^/]+\/?$)/.test(_req.path);
       res.status(knownPage ? 200 : 404).sendFile(path.join(distDir, "index.html"));
     });
   }
-
-  app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) { next(error); return; }
-    if (error instanceof StoreConflict) {
-      res.status(409).json({ error: error.message });
-      return;
-    }
-    const status = (error as { status?: number } | null)?.status;
-    if (status === 400 || status === 413) {
-      res.status(status).json({ error: status === 413 ? "Request is too large." : "Invalid request." });
-      return;
-    }
-    res.status(500).json({ error: "Something went wrong. Please try again." });
-  });
 
   const port = 3000;
   app.listen(port, "0.0.0.0", () => {
@@ -1412,7 +1568,7 @@ async function startServer() {
   });
 }
 
-startServer().catch((error: unknown) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) startServer().catch((error: unknown) => {
   const code = error instanceof Error && "code" in error && typeof error.code === "string" &&
     /^[A-Z0-9_]{3,40}$/.test(error.code) ? error.code : null;
   console.error(`NoteDeck failed to start${code ? ` (${code})` : ""}. Check the server environment and database setup.`);

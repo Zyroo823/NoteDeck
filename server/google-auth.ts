@@ -125,6 +125,7 @@ export function registerGoogleAuth(
     res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
     const flow = req.signedCookies[OAUTH_COOKIE];
     res.clearCookie(OAUTH_COOKIE, cookieOptions);
+    let callbackPhase = "token exchange";
 
     if (!config || !flow || typeof flow.state !== "string" || flow.state !== req.query.state ||
         typeof flow.expiresAt !== "number" || Date.now() >= flow.expiresAt ||
@@ -152,6 +153,7 @@ export function registerGoogleAuth(
         res.redirect(flow.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=failed");
         return;
       }
+      callbackPhase = "identity verification";
       const ticket = await config.client.verifyIdToken({
         idToken: tokens.id_token,
         audience: config.clientId,
@@ -168,6 +170,7 @@ export function registerGoogleAuth(
         return;
       }
 
+      callbackPhase = "account lookup";
       const db = await readDb();
       if (flow.intent === "delete") {
         const token = req.cookies?.[SESSION_COOKIE];
@@ -222,10 +225,29 @@ export function registerGoogleAuth(
         return;
       }
       if (bootstrapVerifiedAdmin(db, user, email, process.env.BOOTSTRAP_ADMIN_EMAIL)) changed = true;
-      if (changed) await writeDb(db);
+      if (changed) {
+        callbackPhase = "account save";
+        await writeDb(db);
+      }
       setSessionCookie(res, user, config.secure);
       res.redirect("/");
-    } catch {
+    } catch (error) {
+      const failure = error && typeof error === "object" ? error as {
+        name?: unknown;
+        code?: unknown;
+        response?: { status?: unknown };
+      } : {};
+      const errorCode = typeof failure.code === "string" && /^[A-Z0-9_.-]{1,64}$/i.test(failure.code)
+        ? failure.code : undefined;
+      const status = typeof failure.response?.status === "number" &&
+          Number.isInteger(failure.response.status) && failure.response.status >= 100 && failure.response.status <= 599
+        ? failure.response.status : undefined;
+      console.error("[Google OAuth] Callback failed", {
+        phase: callbackPhase,
+        name: typeof failure.name === "string" ? failure.name : "UnknownError",
+        ...(errorCode ? { code: errorCode } : {}),
+        ...(status ? { status } : {}),
+      });
       res.redirect(flow?.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=failed");
     }
   });

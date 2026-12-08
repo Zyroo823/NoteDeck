@@ -26,4 +26,5 @@ test("signed-in study views show grounded prompts, and the library is offered of
   assert.match(guide, /Quiz me on this material/);
   assert.match(guide, /Messages and relevant study context are sent to Gemini/);
   assert.match(renderAssistant("/practice-test", "owner"), /Choose material from Library/);
+  assert.match(renderAssistant("/profile", "owner"), /How do I earn Study Points\?/);
 });

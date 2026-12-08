@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ArrowUp, BookOpen, MessageCircle, Minus, Sparkles, Trash2, X } from "lucide-react";
 import { ASSISTANT_HISTORY_TURNS, MAX_ASSISTANT_QUESTION, materialFromPath, type AssistantMaterial, type AssistantTurn } from "@/src/chatbot/assistant";
-import { answerGuestFaq, assistantFaq } from "@/src/chatbot/knowledge";
+import { answerGuestFaq, assistantFaq, studyPointsFaq } from "@/src/chatbot/knowledge";
 import { AssistantLauncherContext } from "@/src/chatbot/launcher";
 import { StudyChatMarkdown } from "@/src/components/StudyChatMarkdown";
 
@@ -175,7 +175,8 @@ export function AssistantFrame({ children, pageRef, pathname, userId, onNavigate
               <X aria-hidden="true" className="size-5" />
             </button>
           </header>
-          <AssistantConversation key={JSON.stringify([userId, material])} open={open} signedIn={Boolean(userId)} material={material} onNavigate={navigate} />
+          <AssistantConversation key={JSON.stringify([userId, material])} open={open} signedIn={Boolean(userId)}
+            material={material} showStudyPointsPrompt={pathname === "/profile"} onNavigate={navigate} />
         </div>
       </dialog>
     </div>
@@ -186,10 +187,11 @@ interface ConversationProps {
   open: boolean;
   signedIn: boolean;
   material?: AssistantMaterial;
+  showStudyPointsPrompt: boolean;
   onNavigate: (path: string) => void;
 }
 
-function AssistantConversation({ open, signedIn, material, onNavigate }: ConversationProps) {
+function AssistantConversation({ open, signedIn, material, showStudyPointsPrompt, onNavigate }: ConversationProps) {
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("");
@@ -199,6 +201,7 @@ function AssistantConversation({ open, signedIn, material, onNavigate }: Convers
   const transcript = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const prompts = material ? studyPrompts : assistantFaq.slice(0, 4).map(({ question }) => question);
+  if (showStudyPointsPrompt) prompts[0] = studyPointsFaq.question;
 
   useEffect(() => () => request.current?.abort(), []);
   useLayoutEffect(() => {

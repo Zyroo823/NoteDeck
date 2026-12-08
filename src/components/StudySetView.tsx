@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Check, ClipboardCheck, Ellipsis, FileText, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, ClipboardCheck, Ellipsis, FileText, Gamepad2, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cardInputSchema } from "@/src/lib/schemas";
 import { FlashcardViewer } from "@/src/components/FlashcardViewer";
 import { StudyChat } from "@/src/components/StudyChat";
-import { TestMode } from "@/src/components/TestMode";
+import { AssessmentSession } from "@/src/components/TestMode";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import type { StudySetDetail } from "@/src/types/api";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
 
 interface StudySetViewProps {
+  matchButtonRef?: (button: HTMLButtonElement | null) => void;
   setId: string;
-  initialMode: "flashcards" | "test";
+  mode: "flashcards" | "test" | "chat";
   onNavigate: (path: string) => void;
 }
 
@@ -20,11 +21,10 @@ const studyModes = [
   { id: "chat", label: "Ask AI" },
 ] as const;
 
-export function StudySetView({ setId, initialMode, onNavigate }: StudySetViewProps) {
+export function StudySetView({ setId, mode, onNavigate, matchButtonRef }: StudySetViewProps) {
   const [detail, setDetail] = useState<StudySetDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
-  const [mode, setMode] = useState<"flashcards" | "test" | "chat">(initialMode);
   const [showDefinitions, setShowDefinitions] = useState(false);
   const [revealedCardIds, setRevealedCardIds] = useState<Set<string>>(() => new Set());
   const actionsRef = useRef<HTMLDetailsElement>(null);
@@ -47,9 +47,11 @@ export function StudySetView({ setId, initialMode, onNavigate }: StudySetViewPro
   const [deleteCardTarget, setDeleteCardTarget] = useState<StudyCardItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    setMode(initialMode);
-  }, [initialMode, setId]);
+  function selectMode(next: (typeof studyModes)[number]["id"]) {
+    if (mode === next) return;
+    const path = `/sets/${encodeURIComponent(setId)}`;
+    onNavigate(next === "flashcards" ? path : `${path}?mode=${next}`);
+  }
 
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -71,7 +73,7 @@ export function StudySetView({ setId, initialMode, onNavigate }: StudySetViewPro
     }
     event.preventDefault();
     const nextMode = studyModes[nextIndex].id;
-    setMode(nextMode);
+    selectMode(nextMode);
     document.getElementById(`study-tab-${nextMode}`)?.focus();
   }
 
@@ -82,12 +84,12 @@ export function StudySetView({ setId, initialMode, onNavigate }: StudySetViewPro
       const res = await fetch(`/api/sets/${setId}`);
       const data = (await res.json()) as StudySetDetail & { error?: string };
       if (!res.ok) {
-        setErrorMessage(data.error ?? "Failed to load study set.");
+        if (!silent) setErrorMessage(data.error ?? "Failed to load study set.");
         return;
       }
       setDetail(data);
     } catch {
-      setErrorMessage("Network error while loading study set.");
+      if (!silent) setErrorMessage("Network error while loading study set.");
     } finally {
       if (!silent) setLoading(false);
     }
@@ -320,10 +322,11 @@ export function StudySetView({ setId, initialMode, onNavigate }: StudySetViewPro
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
       <div
         role="tablist"
         aria-label="Study mode"
-        className="grid grid-cols-3 gap-2 sm:gap-3"
+        className="grid min-w-48 flex-1 grid-cols-3 gap-1.5 sm:gap-3"
       >
         {studyModes.map((tab, index) => {
           const Icon = "icon" in tab ? tab.icon : undefined;
@@ -331,7 +334,7 @@ export function StudySetView({ setId, initialMode, onNavigate }: StudySetViewPro
             <button key={tab.id} id={`study-tab-${tab.id}`} type="button" role="tab"
               aria-selected={mode === tab.id} aria-controls={`study-panel-${tab.id}`}
               tabIndex={mode === tab.id ? 0 : -1}
-              onClick={() => setMode(tab.id)} onKeyDown={(event) => handleTabKey(event, index)}
+              onClick={() => selectMode(tab.id)} onKeyDown={(event) => handleTabKey(event, index)}
               className={`flex h-11 items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition ${
                 mode === tab.id
                   ? "border-indigo-500 bg-indigo-50 text-indigo-800 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-200"
@@ -343,19 +346,25 @@ export function StudySetView({ setId, initialMode, onNavigate }: StudySetViewPro
           );
         })}
       </div>
+      <button type="button" ref={matchButtonRef} onClick={() => onNavigate(`/sets/${setId}/match`)}
+        className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold hover:bg-slate-100 dark:border-slate-800 dark:bg-[#141926] dark:hover:bg-[#1C2336]">
+        <Gamepad2 size={16} aria-hidden="true" /> Match
+      </button>
+      </div>
 
       <div id="study-panel-flashcards" role="tabpanel" aria-labelledby="study-tab-flashcards" hidden={mode !== "flashcards"}>
         {mode === "flashcards" && <FlashcardViewer cards={detail.cards} />}
       </div>
       <div id="study-panel-test" role="tabpanel" aria-labelledby="study-tab-test" hidden={mode !== "test"}>
-        <TestMode
-          key={setId}
-          setId={setId}
-          cards={detail.cards}
-          onAttemptSaved={() => {
-            void loadSet(true);
-          }}
-        />
+        {detail.set.hasGeneratedTest ? (
+          <AssessmentSession setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
+            onAttemptSaved={() => { void loadSet(true); }} />
+        ) : (
+          <section aria-label="Test unavailable" className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+            <h2 className="font-semibold">No Test saved with this set</h2>
+            <p className="mt-2 max-w-prose text-sm text-slate-600 dark:text-slate-400">Choose “Generate with AI” and save the study material to create a new set with an easy-to-medium Test.</p>
+          </section>
+        )}
       </div>
       <div id="study-panel-chat" role="tabpanel" aria-labelledby="study-tab-chat" hidden={mode !== "chat"}>
         {mode === "chat" && <StudyChat key={setId} setId={setId} title={detail.set.title} />}
@@ -572,6 +581,16 @@ export function StudySetView({ setId, initialMode, onNavigate }: StudySetViewPro
           })}
         </div>
       </section>
+
+      {mode === "flashcards" && detail.attempts.length > 0 && <details className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+        <summary className="cursor-pointer font-semibold">Recent assessment results</summary>
+        <ul className="mt-3 space-y-2 text-sm">{detail.attempts.map(attempt => (
+          <li key={attempt.id} className="flex flex-wrap justify-between gap-2">
+            <span>{attempt.label} · {new Date(attempt.createdAt).toLocaleDateString()}</span>
+            <span>{attempt.score} of {attempt.total} correct · {attempt.verified ? "Verified" : "Historical"}</span>
+          </li>
+        ))}</ul>
+      </details>}
 
       <ConfirmDialog
         open={deleteSetOpen}

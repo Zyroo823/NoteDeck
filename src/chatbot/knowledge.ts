@@ -1,3 +1,20 @@
+import { assessmentPointRewards, DAILY_STUDY_POINT_LIMIT } from "../lib/studyPointPolicy";
+
+const { test, mock } = assessmentPointRewards;
+export const studyPointsFaq = {
+  question: "How do I earn Study Points?",
+  answer: `Earn **Study Points** by finishing verified Tests and Mock Tests. A Test awards up to **${test.completion + test.accuracy + test.perfect} points** and a Mock Test up to **${mock.completion + mock.accuracy + mock.perfect} points**, based on your score. Retaking a Test or Mock Test for the same set and mode on the same day earns only the difference if you improve. In **Games → Match**, a correct pair starts a streak at 10 points. Consecutive matches earn 15, 20, 25, then 30 points each. A miss resets the streak. Sets with at least four cards can earn points, subject to the daily and per-set limits. You can earn up to **${DAILY_STUDY_POINT_LIMIT} points per day**, resetting at midnight UTC.
+
+Open **Study profile** from your account menu to see your balances and point history. Use **available points** to buy avatars, covers, or frames. **Lifetime points** determine your level and stay the same when you spend.`,
+};
+
+export function answerStudyPointsFaq(question: string): string | undefined {
+  const text = question.trim().replace(/[.!?]+$/, "").trim();
+  const explicit = /\bstudy points?\b/i;
+  const general = /^(?:how (?:can|do|could|to)\s+(?:(?:i|we|you|u)\s+)?(?:earn|get|gain|spend|use)\s+(?:more\s+)?points|how (?:do|does) points? work)$/i;
+  return explicit.test(text) || general.test(text) ? studyPointsFaq.answer : undefined;
+}
+
 // Keep these facts aligned with the landing page FAQ, README and shipped features.
 export const assistantFaq = [
   {
@@ -18,7 +35,7 @@ export const assistantFaq = [
   {
     question: "How do I take a practice quiz?",
     topic: /practice|quiz|test mode/i,
-    answer: "Open a set and choose **Test**, or use **Practice test** and select a flashcard set. The questions use the terms and definitions in that set. Completed attempts appear in your study history.",
+    answer: "Open a set and choose **Test**, or use **Practice Test** in Your Library. Test shows review questions saved with AI-generated material on a scrolling page. Open **Mock Test** in the sidebar or mobile Menu and choose a study set for harder scenarios, one at a time. Completed attempts appear in your study history.",
   },
   {
     question: "Where are my saved materials?",
@@ -45,6 +62,7 @@ export const assistantFaq = [
     topic: /privacy|ask ai|assistant|my notes|data/i,
     answer: "The assistant can answer from the saved set or study guide you have open. Its conversation stays in the current page session. If you send a question while signed in, NoteDeck sends it, limited recent chat turns, and relevant material to Google Gemini. The separate **Ask AI** tab keeps its chat with the set.",
   },
+  { ...studyPointsFaq, topic: /\bstudy points?\b/i },
 ] as const;
 
 export const assistantKnowledge = `NoteDeck product knowledge and FAQ:
@@ -53,7 +71,8 @@ ${assistantFaq.map(({ question, answer }) => `Q: ${question}\nA: ${answer}`).joi
 TODO (owner): confirm supported countries, age policy, inactive-account retention, and public launch details. These are undecided. If asked, say you do not know.`;
 
 export function answerGuestFaq(question: string): string {
-  return assistantFaq.find((entry) => entry.question.toLowerCase() === question.toLowerCase())?.answer
+  return answerStudyPointsFaq(question)
+    ?? assistantFaq.find((entry) => entry.question.toLowerCase() === question.toLowerCase())?.answer
     ?? assistantFaq.find((entry) => entry.topic.test(question))?.answer
     ?? "I don't have an answer for that in the public FAQ. Try one of the suggested questions or sign in to ask about your study materials.";
 }

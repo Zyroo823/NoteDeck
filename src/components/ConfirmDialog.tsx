@@ -6,8 +6,10 @@ interface ConfirmDialogProps {
   title: string;
   message: string;
   confirmLabel: string;
+  cancelLabel?: string;
   loading?: boolean;
   loadingLabel?: string;
+  tone?: "danger" | "standard";
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -17,8 +19,10 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  cancelLabel = "Cancel",
   loading = false,
   loadingLabel = "Deleting...",
+  tone = "danger",
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -48,9 +52,9 @@ export function ConfirmDialog({
     >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
+            {tone === "danger" && <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400">
+              <AlertTriangle aria-hidden="true" className="h-5 w-5" />
+            </div>}
             <h2 id={`${id}-title`} className="text-lg font-bold text-slate-900 dark:text-white">
               {title}
             </h2>
@@ -77,13 +81,15 @@ export function ConfirmDialog({
             disabled={loading}
             className="whitespace-nowrap rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:border-slate-700 dark:text-slate-200 dark:hover:bg-[#1C2336]"
           >
-            Cancel
+            {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className="whitespace-nowrap rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+            className={`min-h-11 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 ${tone === "danger"
+              ? "bg-red-600 hover:bg-red-700 focus-visible:ring-red-500"
+              : "bg-[#494bd2] hover:bg-[#4B5CE8] focus-visible:ring-indigo-500"}`}
           >
             {loading ? loadingLabel : confirmLabel}
           </button>

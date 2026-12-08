@@ -3,6 +3,8 @@ import test from "node:test";
 import { assistantRequestSchema, materialFromPath } from "../src/chatbot/assistant";
 import { ASSISTANT_CONTEXT_CHARS, buildAssistantContext } from "./assistant-context";
 import type { DatabaseState } from "./store";
+import { answerAssistantQuestion } from "./ai";
+import { answerGuestFaq, assistantKnowledge } from "../src/chatbot/knowledge";
 
 const now = "2026-11-20T00:00:00.000Z";
 const set = { id: "set-one", userId: "owner", folderId: null, title: "Biology", sourceType: "ai" as const, createdAt: now, updatedAt: now };
@@ -59,4 +61,19 @@ test("only view routes provide context and request input is bounded", () => {
   assert(!assistantRequestSchema.safeParse({ ...request, question: "x".repeat(1001) }).success);
   assert(!assistantRequestSchema.safeParse({ ...request, history: Array(5).fill({ question: "Why?", answer: "Because." }) }).success);
   assert(!assistantRequestSchema.safeParse({ ...request, material: { ...request.material, text: "Client-supplied study context" } }).success);
+});
+
+test("the assistant answers Study Points questions without calling Gemini", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => { throw new Error("Product help should not call Gemini"); });
+  for (const question of ["How can u get points?", "study points", "How do I spend points?"]) {
+    const answer = await answerAssistantQuestion(question, null, [], AbortSignal.timeout(500));
+    assert.match(answer, /verified Tests and Mock Tests/);
+    assert.match(answer, /45.*80/);
+    assert.match(answer, /200/);
+    assert.match(answer, /Study profile/);
+    assert.equal(answerGuestFaq(question), answer);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.match(assistantKnowledge, /How do I earn Study Points/);
+  assert.doesNotMatch(answerGuestFaq("How can you get points on a coordinate plane?"), /verified Tests/);
 });

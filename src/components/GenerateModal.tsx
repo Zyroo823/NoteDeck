@@ -222,7 +222,7 @@ export function GenerateModal({ open, onClose, onSaved }: GenerateModalProps) {
                 {stepMessage || "Generating study materials..."}
               </p>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                Building flashcards and study guide strictly from your source material.
+                Building flashcards, a study guide, and a Test from your source material.
               </p>
             </div>
           ) : preview ? (
@@ -231,7 +231,7 @@ export function GenerateModal({ open, onClose, onSaved }: GenerateModalProps) {
                 <div>
                   <h3 className="text-lg font-bold">Preview and edit before saving</h3>
                   <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Adjust the title, flashcards, or study guide summary before saving to your library.
+                    Adjust the title, flashcards, or study guide before saving. Open the saved set to take its Test.
                   </p>
                 </div>
                 <button

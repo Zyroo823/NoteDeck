@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactNode } from "react";
-import { Activity, ClipboardCheck, FileText, Folder, Gamepad2, Home, Layers, UsersRound } from "lucide-react";
+import { Activity, ClipboardCheck, ClipboardList, FileText, Folder, Gamepad2, Home, Layers, UsersRound } from "lucide-react";
+import { mockTestPath } from "@/src/lib/assessmentRoutes";
 import type { FolderSummary } from "@/src/types/api";
 
 export interface AppNavigationProps {
@@ -23,23 +24,14 @@ export function AppNavigation({ folders, foldersFailed, currentPath, onNavigate,
   const libraryType = searchParams.get("type");
   const activePath = pathname === "/library" && (libraryType === "sets" || libraryType === "guides" || libraryType === "activities")
     ? `/library?type=${libraryType}`
-    : pathname.startsWith("/study-groups/") ? "/study-groups" : pathname;
+    : pathname.startsWith("/study-groups/") ? "/study-groups"
+      : /^\/sets\/[^/]+$/.test(pathname) && pathname !== "/sets/new" && searchParams.get("mode") === "mock" ? mockTestPath : pathname;
 
   function navigate(event: MouseEvent<HTMLAnchorElement>, path: string) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
         event.shiftKey || event.altKey) return;
     event.preventDefault();
     onNavigate(path);
-  }
-
-  function comingSoon(label: string, icon: ReactNode) {
-    return (
-      <span className={`${navItem} text-slate-500 dark:text-slate-400`}>
-        {icon}
-        <span>{label}</span>
-        <span className={soonBadge}>Soon</span>
-      </span>
-    );
   }
 
   function navLink(path: string, label: string, icon: ReactNode, badge?: string) {
@@ -65,8 +57,9 @@ export function AppNavigation({ folders, foldersFailed, currentPath, onNavigate,
       <div>
         <ul className="space-y-0.5">
           {!hideHome && <li>{navLink("/", "Home", <Home aria-hidden="true" className={iconClass} />)}</li>}
-          <li>{comingSoon("Games", <Gamepad2 aria-hidden="true" className={iconClass} />)}</li>
+          <li>{navLink("/games", "Games", <Gamepad2 aria-hidden="true" className={iconClass} />)}</li>
           <li>{navLink("/study-groups", "Study groups", <UsersRound aria-hidden="true" className={iconClass} />)}</li>
+          <li>{navLink(mockTestPath, "Mock Test", <ClipboardList aria-hidden="true" className={iconClass} />)}</li>
         </ul>
       </div>
       <div>

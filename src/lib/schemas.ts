@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const matchStartSchema = z.strictObject({ setId: z.string().min(1).max(256) });
+export const matchFinishSchema = z.strictObject({ moves: z.array(z.strictObject({ a: z.uuid(), b: z.uuid() })).max(60) });
+
 // Skip generated validators in the browser so validation works under the production CSP.
 if (typeof window !== "undefined") z.config({ jitless: true });
 
@@ -73,12 +76,6 @@ export const aiGenerationOutputSchema = z.object({
   study_guide: studyGuideContentSchema,
 });
 
-export const quizAttemptInputSchema = z.object({
-  setId: z.string().min(1),
-  score: z.number().int().min(0),
-  total: z.number().int().min(1),
-});
-
 export const NOTIFICATION_INBOX_LIMIT = 30;
 
 export const markNotificationsReadSchema = z.object({
@@ -115,5 +112,4 @@ export type StudyGuideConcept = z.infer<typeof studyGuideConceptSchema>;
 export type StudyGuideContent = z.infer<typeof studyGuideContentSchema>;
 export type UpdateGuideInput = z.infer<typeof updateGuideSchema>;
 export type AiGenerationOutput = z.infer<typeof aiGenerationOutputSchema>;
-export type QuizAttemptInput = z.infer<typeof quizAttemptInputSchema>;
 export type SaveGeneratedResultInput = z.infer<typeof saveGeneratedResultSchema>;

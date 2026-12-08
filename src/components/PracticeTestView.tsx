@@ -1,11 +1,21 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ClipboardCheck } from "lucide-react";
+import { ClipboardCheck, ClipboardList } from "lucide-react";
 import type { LibrarySetSummary } from "@/src/types/api";
+import type { AssessmentMode } from "@/src/types/assessment";
+import { assessmentPath } from "@/src/lib/assessmentRoutes";
 
-export function PracticeTestView({ onNavigate }: { onNavigate: (path: string) => void }) {
+export function PracticeTestView({ onNavigate, mode = "test" }: {
+  onNavigate: (path: string) => void;
+  mode?: AssessmentMode;
+}) {
   const [decks, setDecks] = useState<LibrarySetSummary[] | null>(null);
   const [deckId, setDeckId] = useState("");
   const [error, setError] = useState("");
+  const mock = mode === "mock";
+  const match = mode === "match";
+  const label = match ? "Match" : mock ? "Mock Test" : "Practice Test";
+  const Icon = mock ? ClipboardList : ClipboardCheck;
+  const Heading = mock || match ? "h1" : "h2";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -14,52 +24,59 @@ export function PracticeTestView({ onNavigate }: { onNavigate: (path: string) =>
         const res = await fetch("/api/library", { signal: controller.signal });
         if (!res.ok) throw new Error();
         const { sets } = (await res.json()) as { sets: LibrarySetSummary[] };
-        if (!controller.signal.aborted) setDecks(sets.filter((set) => set.cardCount > 0));
+        if (!controller.signal.aborted) setDecks(sets);
       } catch {
-        if (!controller.signal.aborted) setError("Could not load your flashcard sets. Reopen Practice test to retry.");
+        if (!controller.signal.aborted) setError("Could not load your study sets. Reopen this page to retry.");
       }
     }
     void loadDecks();
     return () => controller.abort();
   }, []);
 
+  const eligible = decks?.filter(set => match ? set.canMatch : mock ? set.canMockTest : set.canStartTest);
+  const selectedSet = eligible?.find(set => set.id === deckId);
+
   function startTest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (deckId) onNavigate(`/sets/${encodeURIComponent(deckId)}?mode=test`);
+    if (selectedSet) onNavigate(assessmentPath(selectedSet.id, mode));
   }
 
   return (
     <section className="max-w-xl space-y-3">
-      <h2 className="flex items-center gap-2 text-lg font-semibold">
-        <ClipboardCheck aria-hidden="true" className="size-5 text-[#5B6CFA]" />
-        Practice Test
-      </h2>
+      <Heading className={`flex items-center gap-2 font-semibold ${mock ? "text-2xl" : "text-lg"}`}>
+        {!match && <Icon aria-hidden="true" className="size-5 text-[#5B6CFA]" />}
+        {label}
+      </Heading>
+      {match && <p className="text-sm text-slate-600 dark:text-slate-300">Pair up to six terms with their definitions. Choose a study set to play.</p>}
+      {mock && <p className="text-sm text-slate-600 dark:text-slate-400">Choose a set to practice harder scenarios one question at a time.</p>}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]">
         {error ? (
           <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>
-        ) : decks === null ? (
-          <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading flashcard sets…</p>
-        ) : decks.length === 0 ? (
+        ) : !eligible ? (
+          <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading study sets…</p>
+        ) : eligible.length === 0 ? (
           <>
-            <p className="text-sm text-slate-600 dark:text-slate-300">Add a flashcard set before starting a test.</p>
-            <button type="button" onClick={() => onNavigate("/sets/new")}
-              className="mt-3 rounded-lg text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300">
+            <p className="text-sm text-slate-600 dark:text-slate-300">{match ? "Add at least three cards with distinct terms and definitions to play Match." : mock
+              ? "Add study notes or flashcards to a set before generating a Mock Test."
+              : "Save study material with “Generate with AI” to create a Test."}</p>
+            {(match || mock) && <button type="button" onClick={() => onNavigate("/sets/new")}
+              className="mt-2 min-h-11 rounded-lg text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300">
               Create a flashcard set
-            </button>
+            </button>}
           </>
         ) : (
           <form onSubmit={startTest} className="space-y-4">
-            <label htmlFor="practice-deck" className="block text-sm font-medium">Choose a flashcard set</label>
+            <label htmlFor="practice-deck" className="block text-sm font-medium">Choose a study set</label>
             <select id="practice-deck" required value={deckId} onChange={(event) => setDeckId(event.target.value)}
               className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-[#0B0E17]">
               <option value="" disabled>Select a set</option>
-              {decks.map((deck) => (
+              {eligible.map((deck) => (
                 <option value={deck.id} key={deck.id}>{deck.title} ({deck.cardCount} cards)</option>
               ))}
             </select>
-            <button type="submit" disabled={!deckId}
-              className="rounded-xl bg-[#494bd2] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#4B5CE8] disabled:opacity-50">
-              Start test
+            <button type="submit" disabled={!selectedSet}
+              className="min-h-11 rounded-xl bg-[#494bd2] px-4 text-sm font-semibold text-white hover:bg-[#4B5CE8] disabled:opacity-50">
+              {match ? "Play Match" : mock ? "Open Mock Test" : "Open Test"}
             </button>
           </form>
         )}

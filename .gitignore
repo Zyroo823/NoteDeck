@@ -8,3 +8,4 @@ coverage/
 !.env.example
 .data/
 .aistudio/
+.superdesign/tmp/

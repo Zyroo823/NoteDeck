@@ -1,238 +1,261 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCircle2, RotateCcw, XCircle } from "lucide-react";
-import {
-  buildQuizQuestions,
-  gradeQuiz,
-  type QuizGradeSummary,
-  type StudyCardItem,
-} from "@/src/lib/studyLogic";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { assessmentStyles, FocusedMockTestView, ScrollableTestView } from "./AssessmentViews";
+import { MatchBoard } from "./MatchBoard";
+import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
+import type { AssessmentMode, AttemptView } from "@/src/types/assessment";
 
-interface TestModeProps {
-  setId: string;
-  cards: StudyCardItem[];
-  onAttemptSaved: () => void;
+const { panel, muted, primary } = assessmentStyles;
+
+type Recovery = { message: string; action: "load" | "restart" | "retry" };
+
+class AttemptRequestError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
 }
 
-export function TestMode({ setId, cards, onAttemptSaved }: TestModeProps) {
-  const [attemptSeed, setAttemptSeed] = useState(0);
-  const questions = useMemo(() => buildQuizQuestions(cards), [cards, attemptSeed]);
-  const [selections, setSelections] = useState<Record<string, string>>({});
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [summary, setSummary] = useState<QuizGradeSummary | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [saveError, setSaveError] = useState("");
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const focusHeading = useRef(false);
+async function requestAttempt(path: string, body?: unknown) {
+  const res = await fetch(path, {
+    signal: AbortSignal.timeout(20_000),
+    ...(body === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null) as { error?: string } | null;
+    throw new AttemptRequestError(res.status, data?.error ?? "The test service could not respond. Try again.");
+  }
+  return await res.json() as AttemptView;
+}
+
+function rememberedAttempt(setId: string, mode: AssessmentMode, attemptId?: string) {
+  try {
+    const key = `notedeck-${mode}:${setId}`;
+    if (attemptId) sessionStorage.setItem(key, attemptId);
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function AssessmentSession({ setId, title, active, mode, hasMockTest = false, onAttemptSaved }: {
+  setId: string; title: string; active: boolean; mode: AssessmentMode; hasMockTest?: boolean; onAttemptSaved: () => void;
+}) {
+  const [attempt, setAttempt] = useState<AttemptView | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<"loading" | "submitting" | "verifying" | null>(null);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [createdMock, setCreatedMock] = useState(false);
+  const [generatingMock, setGeneratingMock] = useState(false);
+  const [generationError, setGenerationError] = useState("");
+  const initializing = useRef(false);
+  const inFlight = useRef(false);
+  const focusNext = useRef(false);
+  const stateHeading = useRef<HTMLHeadingElement>(null);
+  const mock = mode === "mock";
+  const match = mode === "match";
+  const activity = match ? "Match" : mock ? "Mock Test" : "Test";
+  const needsGeneration = mock && !hasMockTest && !createdMock;
+
+  const load = useCallback(async (startFresh = false, focusOnLoad = false) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setRecovery(null);
+    setPending("loading");
+    try {
+      const previousId = startFresh ? null : rememberedAttempt(setId, mode);
+      let view = previousId
+        ? await requestAttempt(`/api/assessments/${encodeURIComponent(previousId)}`)
+        : await requestAttempt("/api/assessments", { setId, mode });
+      if (previousId && (view.setId !== setId || view.source !== (mode === "match" ? "match" : mode === "mock" ? "mock-test" : "generated-test"))) {
+        view = await requestAttempt("/api/assessments", { setId, mode });
+      }
+      rememberedAttempt(setId, mode, view.id);
+      setAnswers({});
+      setMissing(false);
+      setAttempt(view);
+      focusNext.current = focusOnLoad;
+    } catch (error) {
+      const status = error instanceof AttemptRequestError ? error.status : 0;
+      const canRestart = !startFresh && (status === 404 || status === 410);
+      setRecovery({
+        message: error instanceof AttemptRequestError ? error.message : "Couldn't load the activity. Check your connection and try again.",
+        action: canRestart || startFresh ? "restart" : "load",
+      });
+      focusNext.current = true;
+    } finally {
+      inFlight.current = false;
+      setPending(null);
+    }
+  }, [setId, mode]);
 
   useEffect(() => {
-    if (focusHeading.current) {
-      headingRef.current?.focus();
-      focusHeading.current = false;
+    if (active && !needsGeneration && !initializing.current) {
+      initializing.current = true;
+      void load(false, createdMock);
     }
-  }, [questionIndex, summary, attemptSeed]);
+  }, [active, createdMock, needsGeneration, load]);
 
-  if (cards.length === 0) {
-    return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-800 dark:bg-[#141926]">
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Add flashcards to this set before starting a multiple-choice test.
-        </p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (active && !pending && !generatingMock && focusNext.current && stateHeading.current) {
+      stateHeading.current?.focus();
+      focusNext.current = false;
+    }
+  }, [active, attempt, pending, recovery, generatingMock, generationError]);
 
-  function selectOption(cardId: string, option: string) {
-    if (summary) return;
-    setSelections((prev) => ({ ...prev, [cardId]: option }));
-  }
-
-  async function handleSubmitQuiz() {
-    const result = gradeQuiz(questions, selections);
-    focusHeading.current = true;
-    setSummary(result);
-    setSubmitting(true);
-    setSaveError("");
+  async function generate() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setGenerationError("");
+    setGeneratingMock(true);
     try {
-      const res = await fetch("/api/attempts", {
+      const response = await fetch(`/api/sets/${encodeURIComponent(setId)}/mock-test`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          setId,
-          score: result.score,
-          total: result.total,
-        }),
+        signal: AbortSignal.timeout(50_000),
       });
-      if (!res.ok) {
-        setSaveError("Score calculated, but could not save attempt history.");
-        return;
-      }
-      onAttemptSaved();
-    } catch {
-      setSaveError("Network error while saving your quiz score.");
+      const body = await response.json().catch(() => null) as { ready?: boolean; error?: string } | null;
+      if (!response.ok || !body?.ready) throw new AttemptRequestError(response.status, body?.error ?? "Couldn't generate a Mock Test. Try again.");
+      setCreatedMock(true);
+    } catch (error) {
+      setGenerationError(error instanceof AttemptRequestError ? error.message : "Couldn't reach the test service. Try again.");
+      focusNext.current = true;
     } finally {
-      setSubmitting(false);
+      inFlight.current = false;
+      setGeneratingMock(false);
     }
   }
 
-  function handleRetake() {
-    focusHeading.current = true;
-    setQuestionIndex(0);
-    setSelections({});
-    setSummary(null);
-    setSaveError("");
-    setAttemptSeed((prev) => prev + 1);
+  async function submit() {
+    if (!attempt || inFlight.current) return;
+    const unanswered = attempt.questions.find(question => !answers[question.id]);
+    if (unanswered) {
+      setMissing(true);
+      document.getElementById(`question-${unanswered.id}`)?.focus();
+      return;
+    }
+    inFlight.current = true;
+    setRecovery(null);
+    setPending("submitting");
+    const verificationTimer = window.setTimeout(() => setPending("verifying"), 700);
+    const path = `/api/assessments/${encodeURIComponent(attempt.id)}`;
+    try {
+      const payload = { answers: attempt.questions.map(({ id }) => ({ questionId: id, choiceId: answers[id] })) };
+      let view: AttemptView;
+      try {
+        view = await requestAttempt(`${path}/submit`, payload);
+      } catch (error) {
+        if (!(error instanceof AttemptRequestError) || error.status !== 409) throw error;
+        // A different tab may already have submitted this attempt.
+        view = await requestAttempt(path);
+        if (!view.result) throw error;
+      }
+      setAttempt(view);
+      onAttemptSaved();
+    } catch (error) {
+      const status = error instanceof AttemptRequestError ? error.status : 0;
+      setRecovery({
+        message: error instanceof AttemptRequestError ? error.message : "Couldn't confirm your result. Reconnect and retry this submission.",
+        action: status === 404 || status === 410 ? "restart" : status === 400 ? "load" : "retry",
+      });
+    } finally {
+      window.clearTimeout(verificationTimer);
+      focusNext.current = true;
+      inFlight.current = false;
+      setPending(null);
+    }
   }
 
-  const answeredCount = Object.keys(selections).length;
-  const allAnswered = answeredCount === questions.length;
-
-  function goToQuestion(index: number) {
-    focusHeading.current = true;
-    setQuestionIndex(index);
+  if (needsGeneration) {
+    return <section className={panel} aria-label="Mock Test setup">
+      <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">Mock Test</h2>
+      <p className={`mt-1 max-w-prose text-sm ${muted}`}>
+        Apply what you learned to harder scenarios, one question at a time. See explanations after you submit.
+      </p>
+      <p className={`mt-2 max-w-prose text-sm ${muted}`}>AI uses this set's saved notes or flashcards to generate the questions.</p>
+      {generationError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{generationError}</p>}
+      <button type="button" className={`mt-4 ${primary}`} disabled={generatingMock} onClick={() => { void generate(); }}>
+        {generatingMock ? "Generating…" : generationError ? "Retry generation" : "Generate Mock Test"}
+      </button>
+      {generatingMock && <p role="status" className={`mt-3 text-sm ${muted}`}>Creating scenario questions. This may take a moment.</p>}
+    </section>;
   }
 
-  if (summary) {
-    return (
-      <div className="space-y-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 ref={headingRef} tabIndex={-1} className="text-sm font-medium text-slate-600 dark:text-slate-400">
-                Test complete
-              </h2>
-              <p className="mt-1 font-mono-nums text-3xl font-bold text-slate-900 dark:text-white">
-                {summary.percentage}%{" "}
-                <span className="text-base font-medium text-slate-600 dark:text-slate-400">
-                  ({summary.score} of {summary.total} correct)
-                </span>
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleRetake}
-              disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#494bd2] px-4 py-2.5 text-sm font-semibold text-white whitespace-nowrap transition hover:bg-[#4B5CE8] disabled:opacity-60"
-            >
-              <RotateCcw className="h-4 w-4" />
-              Retake test
-            </button>
-          </div>
-
-          {saveError ? (
-            <p role="alert" className="mt-3 text-xs text-amber-800 dark:text-amber-400">{saveError}</p>
-          ) : submitting ? (
-            <p role="status" className="mt-3 text-xs text-slate-600 dark:text-slate-400">Saving attempt…</p>
-          ) : (
-            <p role="status" className="mt-3 text-xs text-teal-700 dark:text-teal-300">Quiz attempt saved to your progress.</p>
-          )}
-        </div>
-
-        <div className="space-y-3">
-          {summary.results.map((item, idx) => (
-            <div
-              key={item.cardId}
-              className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="font-mono-nums text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Question {idx + 1}
-                  </span>
-                  <h3 className="mt-0.5 wrap-anywhere text-base font-bold text-slate-900 dark:text-white">
-                    {item.prompt}
-                  </h3>
-                </div>
-
-                <span
-                  className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${
-                    item.isCorrect
-                      ? "text-emerald-700 dark:text-emerald-400"
-                      : "text-red-700 dark:text-red-400"
-                  }`}
-                >
-                  {item.isCorrect ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4" />
-                      Correct
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="h-4 w-4" />
-                      Incorrect
-                    </>
-                  )}
-                </span>
-              </div>
-
-              <div className="mt-3 space-y-1.5 wrap-anywhere text-sm">
-                {!item.isCorrect ? (
-                  <p className="text-red-700 dark:text-red-400">
-                    Your answer: {item.selected || "Not answered"}
-                  </p>
-                ) : null}
-                <p className="text-emerald-700 dark:text-emerald-300">
-                  Correct answer: {item.correctAnswer}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
+  if (pending || (!attempt && !recovery)) {
+    const label = pending === "submitting" ? "Submitting answers…" : pending === "verifying" ? "Waiting for your verified result…" : `Loading ${activity}…`;
+    return <div role="status" className={`${panel} flex min-h-36 items-center justify-center gap-3 text-sm ${muted}`}>
+      <LoaderCircle aria-hidden="true" className="size-5 text-indigo-600 motion-safe:animate-spin dark:text-indigo-300" />{label}
+    </div>;
   }
 
-  const question = questions[questionIndex];
-  const lastQuestion = questionIndex === questions.length - 1;
-
-  return (
-    <section aria-label="Multiple-choice test" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-medium text-slate-600 dark:text-slate-400">
-        <span className="font-mono-nums">Question {questionIndex + 1} of {questions.length}</span>
-        <span className="font-mono-nums">{answeredCount} / {questions.length} answered</span>
-      </div>
-      <progress value={answeredCount} max={questions.length} aria-label="Questions answered" className="quiz-progress mt-2.5 block h-1.5 w-full overflow-hidden rounded-full" />
-
-      <fieldset className="mt-5 min-w-0">
-        <legend className="sr-only">Question {questionIndex + 1}: {question.prompt}</legend>
-        <h2 ref={headingRef} tabIndex={-1} className="wrap-anywhere text-xl font-bold">
-          {question.prompt}
+  if (recovery) {
+    return <div className={panel}>
+      <div role="alert" className="mb-4">
+        <h2 ref={stateHeading} tabIndex={-1} className="flex items-center gap-2 font-semibold">
+          <TriangleAlert aria-hidden="true" className="size-5 shrink-0 text-amber-700 dark:text-amber-400" />{activity} needs attention
         </h2>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Choose the matching definition.</p>
-        <div className="mt-4 grid gap-2">
-          {question.options.map((option, index) => {
-            const selected = selections[question.cardId] === option;
-            return (
-              <label key={option} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm transition [&:has(:focus-visible)]:outline-2 [&:has(:focus-visible)]:outline-offset-2 [&:has(:focus-visible)]:outline-indigo-600 dark:[&:has(:focus-visible)]:outline-indigo-300 ${
-                selected
-                  ? "border-indigo-500 bg-indigo-50 font-medium dark:border-indigo-400 dark:bg-indigo-500/15"
-                  : "border-slate-300 bg-slate-50 hover:border-slate-500 dark:border-slate-700 dark:bg-[#0B0E17] dark:hover:border-slate-400"
-              }`}>
-                <input type="radio" name={`quiz-${question.cardId}`} className="sr-only"
-                  checked={selected} onChange={() => selectOption(question.cardId, option)} />
-                <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-md border font-mono-nums text-xs font-semibold ${
-                  selected ? "border-transparent bg-[#494bd2] text-white" : "border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-400"
-                }`}>{String.fromCharCode(65 + index)}</span>
-                <span className="min-w-0 flex-1 wrap-anywhere">{option}</span>
-                {selected && <Check aria-hidden="true" data-selected-answer className="size-4 shrink-0 text-indigo-700 dark:text-indigo-300" />}
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
+        <p className={`mt-1 text-sm ${muted}`}>{recovery.message}</p>
+      </div>
+      <button type="button" className={primary} onClick={() => {
+        if (recovery.action === "retry") void submit();
+        else void load(recovery.action === "restart", true);
+      }}>{recovery.action === "retry" ? "Retry submission" : recovery.action === "restart" ? `Start new ${activity}` : `Reload ${activity}`}</button>
+    </div>;
+  }
 
-      <div className="mt-5 flex justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-        <button type="button" onClick={() => goToQuestion(questionIndex - 1)} disabled={questionIndex === 0}
-          className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-55 dark:border-slate-700 dark:hover:bg-[#1C2336]">
-          Back
-        </button>
-        <button type="button"
-          onClick={lastQuestion ? handleSubmitQuiz : () => goToQuestion(questionIndex + 1)}
-          disabled={lastQuestion ? !allAnswered : !selections[question.cardId]}
-          className="min-h-11 rounded-xl bg-[#494bd2] px-4 text-sm font-semibold text-white transition hover:bg-[#4B5CE8] disabled:cursor-not-allowed disabled:opacity-55">
-          {lastQuestion ? "Submit test" : "Next question"}
+  if (!attempt) return null;
+  const { questions, result } = attempt;
+  if (result) {
+    const results = new Map(result.answers.map(answer => [answer.questionId, answer]));
+    return <section aria-label={`${activity} result`} className="space-y-4">
+      <div className={`${panel} flex flex-wrap items-center justify-between gap-4`}>
+        <div>
+          <h2 ref={stateHeading} tabIndex={-1} className={`text-sm font-semibold ${muted}`}>Verified result</h2>
+          <p className="mt-1 font-mono-nums text-3xl font-bold">{Math.round(result.score / result.total * 100)}%</p>
+          <p className={`text-sm ${muted}`}>{result.score} of {result.total} correct</p>
+          <p className="mt-2 text-sm font-semibold text-indigo-700 dark:text-indigo-300">
+            {result.pointsEarned > 0 ? `+${result.pointsEarned} Study Points` : "No additional Study Points"}
+          </p>
+        </div>
+        <button className={primary} type="button" onClick={() => { void load(true, true); }}>
+          <RotateCcw aria-hidden="true" className="size-4" />{match ? "Play again" : mock ? "Retake Mock Test" : "Retake test"}
         </button>
       </div>
-    </section>
-  );
+      {questions.map((question, i) => {
+        const answer = results.get(question.id);
+        const Icon = answer?.isCorrect ? CircleCheck : CircleX;
+        return <article key={question.id} className={panel}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <span className={`font-mono-nums text-xs font-medium ${muted}`}>{match ? "Pair" : "Question"} {i + 1}</span>
+            <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${answer?.isCorrect
+              ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>
+              <Icon aria-hidden="true" className="size-4" />{answer?.isCorrect ? "Correct" : "Incorrect"}
+            </span>
+          </div>
+          <h3 className="mt-1 wrap-anywhere font-bold">{question.prompt}</h3>
+          <p className={`mt-2 wrap-anywhere text-sm ${muted}`}>Your answer: {question.choices.find(choice => choice.id === answer?.choiceId)?.label}</p>
+          {answer?.feedback && <div className="mt-3 space-y-1 border-t border-slate-200 pt-3 text-sm wrap-anywhere dark:border-slate-700">
+            <p><strong>Correct answer:</strong> {answer.feedback.correctChoice}</p>
+            {answer.feedback.explanation && <p className={muted}>{answer.feedback.explanation}</p>}
+          </div>}
+        </article>;
+      })}
+    </section>;
+  }
+
+  if (match) return <MatchBoard questions={questions} answers={answers} onSubmit={submit}
+    onPair={(questionId, choiceId) => setAnswers(previous => {
+      const next = { ...previous };
+      for (const id of Object.keys(next)) if (next[id] === choiceId) delete next[id];
+      next[questionId] = choiceId;
+      return next;
+    })} />;
+
+  const viewProps = {
+    questions, answers, headingRef: stateHeading, onSubmit: submit,
+    onSelect: (questionId: string, choiceId: string) => setAnswers(previous => ({ ...previous, [questionId]: choiceId })),
+  };
+  return mock
+    ? <FocusedMockTestView {...viewProps} />
+    : <ScrollableTestView {...viewProps} title={title} missing={missing} />;
 }

@@ -42,7 +42,11 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
   let authorizationUrl: URL;
   let subject = "google-subject";
   let email = "new-user@gmail.com";
+  let failTokenExchange = false;
   t.mock.method(OAuth2Client.prototype, "getToken", async ({ code, codeVerifier }: { code: string; codeVerifier: string }) => {
+    if (failTokenExchange) {
+      throw Object.assign(new Error("sensitive token response must not be logged"), { code: "invalid_grant" });
+    }
     assert.equal(code, "test-code");
     assert.equal(createHash("sha256").update(codeVerifier).digest("base64url"), authorizationUrl.searchParams.get("code_challenge"));
     return { tokens: { id_token: "test-id-token" } };
@@ -172,5 +176,24 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
     const response = await fetch(`${authUrl}?intent=signup`, { redirect: "manual" });
     assert.equal(response.headers.get("location"), "/signup");
     assert.equal(response.headers.get("set-cookie"), null);
+  });
+
+  await t.test("a callback failure logs only a safe phase and error code", async (t) => {
+    const messages: unknown[][] = [];
+    t.mock.method(console, "error", (...args: unknown[]) => messages.push(args));
+    failTokenExchange = true;
+    const callback = await start("login");
+    const response = await callback();
+    failTokenExchange = false;
+
+    assert.equal(response.headers.get("location"), "/login?google=failed");
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0][0], "[Google OAuth] Callback failed");
+    assert.deepEqual(messages[0][1], {
+      phase: "token exchange",
+      name: "Error",
+      code: "invalid_grant",
+    });
+    assert(!JSON.stringify(messages).includes("sensitive token response"));
   });
 });

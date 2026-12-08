@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText, Layers, Plus, Sparkles } from "lucide-react";
 import type { JumpBackInItem, RecentActivityItem } from "@/src/types/api";
+import { assessmentPath } from "@/src/lib/assessmentRoutes";
 
 interface HomeViewProps {
   onNavigate: (path: string) => void;
@@ -166,7 +167,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
                         <span className="font-mono-nums font-semibold text-slate-900 dark:text-white">
                           {item.lastScorePct}%
                         </span>{" "}
-                        on your last test
+                        on your last {item.lastAssessmentLabel ?? "test"}
                       </>
                     ) : (
                       <>
@@ -182,16 +183,10 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
                   <button
                     type="button"
-                    onClick={() =>
-                      onNavigate(
-                        item.lastScorePct !== null
-                          ? `/sets/${item.id}?mode=test`
-                          : `/sets/${item.id}`
-                      )
-                    }
+                    onClick={() => onNavigate(assessmentPath(item.id, item.lastAssessmentMode))}
                     className="rounded-full bg-[#494bd2] px-4 py-2 text-sm font-semibold text-white whitespace-nowrap transition hover:bg-[#4B5CE8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA]"
                   >
-                    {item.lastScorePct !== null ? "Start another test" : "Continue"}
+                    {item.lastAssessmentMode ? `Open ${item.lastAssessmentLabel}` : "Continue"}
                   </button>
 
                   <span className="font-mono-nums text-xs text-slate-600 dark:text-slate-400">

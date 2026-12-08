@@ -1,0 +1,185 @@
+import { randomInt, randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { AssessmentAnswer, AssessmentQuestion, AttemptView } from "../src/types/assessment";
+import type { CardRecord, QuizAttemptRecord, StudySetRecord } from "./store";
+import type { openStudyData } from "./study-data";
+import type { GeneratedTest, MockTest } from "./generated-test";
+import { pointsEarnedForAttempt, rewardAssessment, type PointTransactionRecord } from "./wallet";
+
+type StudyData = ReturnType<typeof openStudyData>["data"];
+const pendingAttemptFields = { test: "pendingAssessment", mock: "pendingMockAttempt", match: "pendingMatchAttempt" } as const;
+const submission = z.strictObject({ answers: z.array(z.strictObject({
+  questionId: z.uuid(), choiceId: z.uuid(),
+})).min(1) });
+const OPEN_ATTEMPT_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
+export interface AssessmentEvidence {
+  issued: IssuedAttempt;
+  answers: AssessmentAnswer[];
+}
+
+export interface IssuedAttempt {
+  id: string;
+  version: 1;
+  source: AttemptView["source"];
+  startedAt: string;
+  questions: (AssessmentQuestion & { sourceId: string; correctChoiceId: string; explanation?: string })[];
+}
+
+export class AssessmentError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+function shuffled<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function issueGeneratedTest(test: GeneratedTest | MockTest): IssuedAttempt["questions"] {
+  return test.map((question, index) => {
+    const { prompt, choices, correctIndex } = question;
+    const identified = choices.map(label => ({ id: randomUUID(), label }));
+    return {
+      id: randomUUID(), sourceId: String(index), prompt,
+      correctChoiceId: identified[correctIndex].id, choices: shuffled(identified),
+      explanation: "explanation" in question ? question.explanation : undefined,
+    };
+  });
+}
+
+const startInput = z.strictObject({ setId: z.string().min(1).max(256), mode: z.enum(["test", "mock", "match"]).default("test") });
+
+export function startAssessment(data: StudyData, body: unknown) {
+  const input = startInput.safeParse(body);
+  if (!input.success) throw new AssessmentError(400, "Choose a study set.");
+  const set = data.studySets.find(s => s.id === input.data.setId);
+  if (!set) throw new AssessmentError(404, "Study set not found.");
+  if (input.data.mode === "match") throw new AssessmentError(410, "Start Match from the game board.");
+  const mock = input.data.mode === "mock";
+  const field = pendingAttemptFields[input.data.mode];
+  const pending = set[field];
+  const generated = mock ? set.mockTest : set.generatedTest;
+  if (!generated?.length) throw new AssessmentError(409, mock
+    ? "Generate a Mock Test for this set first."
+    : "This set has no generated Test. Generate and save new study material with AI to take a Test.");
+  const source = mock ? "mock-test" : "generated-test";
+  if (pending?.source === source && !expired(pending)) {
+    return { view: attemptView(set.id, pending), created: false };
+  }
+  const issued: IssuedAttempt = {
+    id: randomUUID(), version: 1, startedAt: new Date().toISOString(),
+    source, questions: issueGeneratedTest(generated),
+  };
+  set[field] = issued;
+  return { view: attemptView(set.id, issued), created: true };
+}
+
+export function describeAssessment(row: QuizAttemptRecord) {
+  if (row.attemptType === "match") return { label: "Match", mode: "match" } as const;
+  if (row.attemptType === "mock_test") return { label: "Mock Test", mode: "mock" } as const;
+  if (row.evidence?.issued.source === "generated-test") return { label: "Test", mode: "test" } as const;
+  return { label: row.attemptType === "practice_test" ? "Practice Test" : "Flashcard test", mode: undefined };
+}
+
+function expired(issued: IssuedAttempt) {
+  return Date.now() >= Date.parse(issued.startedAt) + OPEN_ATTEMPT_LIFETIME_MS;
+}
+
+function attemptView(setId: string, issued: IssuedAttempt): AttemptView {
+  return { id: issued.id, setId, source: issued.source, startedAt: issued.startedAt, result: null,
+    questions: issued.questions.map(({ id, prompt, choices }) => ({ id, prompt, choices })) };
+}
+
+function gradedAnswers(evidence: AssessmentEvidence) {
+  const { issued, answers } = evidence;
+  return answers.map((answer, i) => {
+    const question = issued.questions[i];
+    const graded = { ...answer, isCorrect: answer.choiceId === question.correctChoiceId };
+    if (!question.explanation && issued.source !== "match") return graded;
+    return { ...graded, feedback: {
+      correctChoice: question.choices.find(choice => choice.id === question.correctChoiceId)!.label,
+      explanation: question.explanation ?? "",
+    } };
+  });
+}
+
+function completedView(row: QuizAttemptRecord, evidence: AssessmentEvidence, pointsEarned: number): AttemptView {
+  return { ...attemptView(row.setId, evidence.issued), result: {
+    score: row.score, total: row.total, completedAt: row.createdAt,
+    pointsEarned,
+    answers: gradedAnswers(evidence),
+  } };
+}
+
+export function exportAssessments(sets: StudySetRecord[], history: QuizAttemptRecord[], transactions: PointTransactionRecord[]) {
+  return [
+    ...sets.flatMap(set => Object.values(pendingAttemptFields).flatMap(field => {
+      const issued = set[field];
+      return issued ? [attemptView(set.id, issued)] : [];
+    })),
+    ...history.flatMap(a => a.evidence ? [completedView(a, a.evidence, pointsEarnedForAttempt(transactions, a.id))] : []),
+  ];
+}
+
+// Both lookups receive only the authenticated owner's scope.
+function findAttempt(data: StudyData, id: string) {
+  const row = data.quizAttempts.find(a => a.id === id);
+  if (row?.evidence) return { issued: row.evidence.issued, row, evidence: row.evidence } as const;
+  for (const set of data.studySets) {
+    const issued = Object.values(pendingAttemptFields).map(field => set[field]).find(attempt => attempt?.id === id);
+    if (issued) {
+      if (expired(issued)) throw new AssessmentError(410, "This attempt expired. Start a new attempt.");
+      return { issued, set } as const;
+    }
+  }
+  throw new AssessmentError(404, "Attempt not found.");
+}
+
+export function loadAssessment(data: StudyData, id: string): AttemptView {
+  const attempt = findAttempt(data, id);
+  return attempt.row
+    ? completedView(attempt.row, attempt.evidence, pointsEarnedForAttempt(data.pointTransactions, id))
+    : attemptView(attempt.set.id, attempt.issued);
+}
+
+export function submitAssessment(data: StudyData, id: string, body: unknown) {
+  const attempt = findAttempt(data, id);
+  const { issued } = attempt;
+  if (!attempt.row && issued.source === "match") throw new AssessmentError(410, "Start a new round from the Match board.");
+  const parsed = submission.safeParse(body);
+  if (!parsed.success || parsed.data.answers.length !== issued.questions.length) {
+    throw new AssessmentError(400, "Submit exactly one choice for each question.");
+  }
+  const byQuestion = new Map(parsed.data.answers.map(a => [a.questionId, a.choiceId]));
+  // Canonical question order makes an equivalent retry independent of array order.
+  const answers = issued.questions.map(q => {
+    const choiceId = byQuestion.get(q.id);
+    if (!choiceId || !q.choices.some(c => c.id === choiceId)) throw new AssessmentError(400, "A question or choice does not belong to this attempt.");
+    return { questionId: q.id, choiceId };
+  });
+  if (issued.source === "match" && new Set(answers.map(answer => answer.choiceId)).size !== answers.length) {
+    throw new AssessmentError(400, "Use each definition once.");
+  }
+  if (attempt.row) {
+    if (answers.some((a, i) => a.choiceId !== attempt.evidence.answers[i].choiceId)) {
+      throw new AssessmentError(409, "This attempt was already submitted with different answers.");
+    }
+    return { view: completedView(attempt.row, attempt.evidence, pointsEarnedForAttempt(data.pointTransactions, id)), created: false };
+  }
+  const { set } = attempt;
+  const evidence = { issued, answers };
+  const row: QuizAttemptRecord = {
+    id, userId: set.userId, setId: set.id, attemptType: issued.source === "match" ? "match" : issued.source === "mock-test" ? "mock_test" : "set_test", evidence,
+    score: gradedAnswers(evidence).filter(a => a.isCorrect).length,
+    total: issued.questions.length, createdAt: new Date().toISOString(),
+  };
+  delete set[pendingAttemptFields[issued.source === "match" ? "match" : issued.source === "mock-test" ? "mock" : "test"]];
+  set.updatedAt = row.createdAt;
+  data.quizAttempts.push(row);
+  const pointsEarned = rewardAssessment(data.pointTransactions, row);
+  return { view: completedView(row, evidence, pointsEarned), created: true };
+}

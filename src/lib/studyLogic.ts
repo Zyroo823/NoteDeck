@@ -5,28 +5,6 @@ export interface StudyCardItem {
   position: number;
 }
 
-export interface QuizQuestion {
-  cardId: string;
-  prompt: string;
-  correctAnswer: string;
-  options: string[];
-}
-
-export interface QuizAnswerResult {
-  cardId: string;
-  prompt: string;
-  selected: string;
-  correctAnswer: string;
-  isCorrect: boolean;
-}
-
-export interface QuizGradeSummary {
-  score: number;
-  total: number;
-  percentage: number;
-  results: QuizAnswerResult[];
-}
-
 export interface UploadFileCandidate {
   name: string;
   type: string;
@@ -55,7 +33,7 @@ export function cleanPlainText(value: string): string {
   return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
 }
 
-export function shuffleCards(cards: StudyCardItem[]): StudyCardItem[] {
+export function shuffleCards<T>(cards: readonly T[]): T[] {
   const copy = [...cards];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -64,62 +42,6 @@ export function shuffleCards(cards: StudyCardItem[]): StudyCardItem[] {
     copy[j] = temp;
   }
   return copy;
-}
-
-function shuffleStrings(items: string[]): string[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const temp = copy[i];
-    copy[i] = copy[j];
-    copy[j] = temp;
-  }
-  return copy;
-}
-
-// Builds multiple-choice questions using distractor definitions from other cards in the same set
-export function buildQuizQuestions(cards: StudyCardItem[]): QuizQuestion[] {
-  if (cards.length === 0) return [];
-
-  const uniqueDefs = Array.from(new Set(cards.map((c) => c.definition.trim()).filter(Boolean)));
-  const maxOptions = Math.min(4, uniqueDefs.length);
-
-  return cards.map((card) => {
-    const correctAnswer = card.definition.trim();
-    const distractorPool = uniqueDefs.filter((def) => def !== correctAnswer);
-    const pickedDistractors = shuffleStrings(distractorPool).slice(0, Math.max(0, maxOptions - 1));
-    const options = shuffleStrings([correctAnswer, ...pickedDistractors]);
-
-    return {
-      cardId: card.id,
-      prompt: card.term,
-      correctAnswer,
-      options,
-    };
-  });
-}
-
-export function gradeQuiz(
-  questions: QuizQuestion[],
-  selections: Record<string, string>
-): QuizGradeSummary {
-  const results: QuizAnswerResult[] = questions.map((q) => {
-    const selected = selections[q.cardId] ?? "";
-    const isCorrect = selected === q.correctAnswer;
-    return {
-      cardId: q.cardId,
-      prompt: q.prompt,
-      selected,
-      correctAnswer: q.correctAnswer,
-      isCorrect,
-    };
-  });
-
-  const score = results.filter((r) => r.isCorrect).length;
-  const total = questions.length;
-  const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
-
-  return { score, total, percentage, results };
 }
 
 export function validateUploadFiles(files: UploadFileCandidate[]): UploadValidationResult {

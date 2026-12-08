@@ -1,0 +1,68 @@
+import { useEffect, useState } from "react";
+import { PracticeTestView } from "@/src/components/PracticeTestView";
+import { AssessmentSession } from "@/src/components/TestMode";
+import { mockTestPath } from "@/src/lib/assessmentRoutes";
+import type { StudySetDetail } from "@/src/types/api";
+
+export function ActivityPage({ setId, onNavigate, onAttemptSaved }: {
+  setId: string | null;
+  onNavigate: (path: string) => void;
+  onAttemptSaved: () => void;
+}) {
+  return setId
+    ? <ActivityAttempt key={setId} setId={setId} onNavigate={onNavigate} onAttemptSaved={onAttemptSaved} />
+    : <PracticeTestView mode="mock" onNavigate={onNavigate} />;
+}
+
+function ActivityAttempt({ setId, onNavigate, onAttemptSaved }: {
+  setId: string;
+  onNavigate: (path: string) => void;
+  onAttemptSaved: () => void;
+}) {
+  const [set, setSet] = useState<StudySetDetail["set"]>();
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadSet() {
+      try {
+        const response = await fetch(`/api/sets/${encodeURIComponent(setId)}`, { signal: controller.signal });
+        if (!response.ok) {
+          if (!controller.signal.aborted) {
+            setError(response.status === 404 ? "This study set is unavailable." : "Could not load this study set.");
+          }
+          return;
+        }
+        const detail = await response.json() as StudySetDetail;
+        if (!controller.signal.aborted) setSet(detail.set);
+      } catch {
+        if (!controller.signal.aborted) setError("Could not load this study set.");
+      }
+    }
+    void loadSet();
+    return () => controller.abort();
+  }, [setId, retry]);
+
+  return <div className="mx-auto max-w-3xl space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h1 className="min-w-0 wrap-anywhere text-2xl font-bold">{set?.title ?? "Mock Test"}</h1>
+      <button type="button" onClick={() => onNavigate(mockTestPath)}
+        className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-[#1C2336]">
+        Choose another set
+      </button>
+    </div>
+    {error ? (
+      <div className="space-y-2 text-sm">
+        <p role="alert">{error}</p>
+        <button type="button" onClick={() => { setError(""); setRetry(count => count + 1); }}
+          className="min-h-11 font-semibold text-indigo-700 hover:underline dark:text-indigo-300">Try again</button>
+      </div>
+    ) : set ? (
+      <AssessmentSession setId={set.id} title={set.title} active mode="mock" hasMockTest={set.hasMockTest}
+        onAttemptSaved={onAttemptSaved} />
+    ) : (
+      <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading study set…</p>
+    )}
+  </div>;
+}

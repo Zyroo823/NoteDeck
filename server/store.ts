@@ -4,6 +4,12 @@ import crypto from "node:crypto";
 import postgres from "postgres";
 import type { StudyGuideContent, AiGenerationOutput } from "../src/lib/schemas";
 import type { StudyChatTurn } from "../src/types/api";
+import type { IssuedAttempt, AssessmentEvidence } from "./assessments";
+import type { GeneratedTest, MockTest } from "./generated-test";
+import type { EquippedCosmetics } from "../src/types/wallet";
+import type { PointTransactionRecord } from "./wallet";
+import type { MatchRoundRecord } from "./match-rounds";
+import type { SprintRoundRecord } from "./sprint-rounds";
 
 export interface UserRecord {
   id: string;
@@ -16,6 +22,7 @@ export interface UserRecord {
   sessionVersion?: number;
   termsAcceptedAt?: string;
   termsVersion?: string;
+  equippedCosmetics?: EquippedCosmetics;
   createdAt: string;
 }
 
@@ -32,6 +39,11 @@ export interface StudySetRecord {
   sourceType: "manual" | "ai" | "audio";
   studySource?: StudySource;
   chatTurns?: StudyChatTurn[];
+  pendingAssessment?: IssuedAttempt;
+  generatedTest?: GeneratedTest;
+  mockTest?: MockTest;
+  pendingMockAttempt?: IssuedAttempt;
+  pendingMatchAttempt?: IssuedAttempt;
   createdAt: string;
   updatedAt: string;
 }
@@ -76,7 +88,8 @@ export interface QuizAttemptRecord {
   id: string;
   userId: string;
   setId: string;
-  attemptType: "set_test" | "practice_test";
+  attemptType: "set_test" | "practice_test" | "mock_test" | "match";
+  evidence?: AssessmentEvidence;
   score: number;
   total: number;
   createdAt: string;
@@ -91,6 +104,7 @@ export interface GenerationJobRecord {
   sourceKind: "text" | "file" | "audio";
   studySource?: StudySource;
   previewResult: AiGenerationOutput | null;
+  generatedTest?: GeneratedTest;
   resultSetId: string | null;
   resultGuideId: string | null;
   error: string | null;
@@ -107,6 +121,9 @@ export interface DatabaseState {
   cards: CardRecord[];
   studyGuides: StudyGuideRecord[];
   quizAttempts: QuizAttemptRecord[];
+  pointTransactions?: PointTransactionRecord[];
+  matchRounds?: MatchRoundRecord[];
+  sprintRounds?: SprintRoundRecord[];
   generationJobs: GenerationJobRecord[];
   adminAudit?: { actorId: string; targetId: string; action: string; createdAt: string }[];
 }
@@ -209,6 +226,8 @@ function emptyDatabase(): DatabaseState {
     cards: [],
     studyGuides: [],
     quizAttempts: [],
+    matchRounds: [],
+    sprintRounds: [],
     generationJobs: [],
   };
 }
@@ -223,6 +242,9 @@ export function removeLegacyDemo(state: DatabaseState): boolean {
   state.cards = state.cards.filter((card) => !setIds.has(card.setId));
   state.studyGuides = state.studyGuides.filter((guide) => guide.userId !== demo.id);
   state.quizAttempts = state.quizAttempts.filter((attempt) => attempt.userId !== demo.id && !setIds.has(attempt.setId));
+  state.pointTransactions = state.pointTransactions?.filter(entry => entry.userId !== demo.id);
+  state.matchRounds = state.matchRounds?.filter(entry => entry.userId !== demo.id);
+  state.sprintRounds = state.sprintRounds?.filter(entry => entry.userId !== demo.id);
   state.generationJobs = state.generationJobs.filter((job) => job.userId !== demo.id);
   state.folders = state.folders?.filter((folder) => folder.userId !== demo.id);
   state.adminAudit = state.adminAudit?.filter((entry) => entry.actorId !== demo.id && entry.targetId !== demo.id);

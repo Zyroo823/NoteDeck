@@ -7,7 +7,7 @@ interface NotificationsViewProps {
   saving: boolean;
   onRefresh: () => void;
   onMarkRead: (ids: string[]) => void;
-  onOpenSet: (setId: string) => void;
+  onOpenSet: (setId: string, mode?: "test" | "mock" | "match") => void;
   onOpenGenerate: () => void;
 }
 
@@ -48,7 +48,7 @@ export function NotificationsView({ inbox, error, saving, onRefresh, onMarkRead,
       )}
       {inbox && inbox.notifications.length > 0 && (
         <ul className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-[#141926]">
-          {inbox.notifications.map(({ id, kind, title, description, createdAt, read, setId }) => {
+          {inbox.notifications.map(({ id, kind, title, description, createdAt, read, setId, assessmentMode }) => {
             const Icon = icons[kind];
             return (
               <li key={id} className={`flex gap-3 px-4 py-3 ${read ? "" : "bg-indigo-50/70 dark:bg-indigo-400/10"}`}>
@@ -63,7 +63,7 @@ export function NotificationsView({ inbox, error, saving, onRefresh, onMarkRead,
                     {dateFormat.format(new Date(createdAt))}
                   </time>
                   <div className="mt-1.5 flex flex-wrap gap-1">
-                    {setId && <button type="button" onClick={() => onOpenSet(setId)} className={actionClass}>Open set</button>}
+                    {setId && <button type="button" onClick={() => onOpenSet(setId, assessmentMode)} className={actionClass}>{assessmentMode === "match" ? "Open Match" : assessmentMode === "mock" ? "Open Mock Test" : assessmentMode === "test" ? "Open Test" : "Open set"}</button>}
                     {kind === "generation-failed" && <button type="button" onClick={onOpenGenerate} className={actionClass}>Generate again</button>}
                     {!read && (
                       <button type="button" disabled={saving} onClick={() => onMarkRead([id])} className={actionClass}>Mark as read</button>

@@ -1,8 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildQuizQuestions,
-  gradeQuiz,
   shuffleCards,
   tokenizeSafeMarkdown,
   validateUploadFiles,
@@ -17,43 +15,6 @@ const sampleCards: StudyCardItem[] = [
   { id: "4", term: "802.1Q", definition: "IEEE standard for VLAN frame tagging", position: 3 },
   { id: "5", term: "Router-on-a-Stick", definition: "Uses subinterfaces to route between VLANs", position: 4 },
 ];
-
-test("buildQuizQuestions generates 4 unique options when set has >= 4 cards", () => {
-  const questions = buildQuizQuestions(sampleCards);
-  assert.equal(questions.length, 5);
-  for (const q of questions) {
-    assert.equal(q.options.length, 4);
-    assert.ok(q.options.includes(q.correctAnswer));
-    assert.equal(new Set(q.options).size, 4);
-  }
-});
-
-test("buildQuizQuestions caps options to set size when fewer than 4 cards exist", () => {
-  const twoCards = sampleCards.slice(0, 2);
-  const questions = buildQuizQuestions(twoCards);
-  assert.equal(questions.length, 2);
-  for (const q of questions) {
-    assert.equal(q.options.length, 2);
-    assert.ok(q.options.includes(q.correctAnswer));
-  }
-});
-
-test("gradeQuiz computes score and percentage accurately", () => {
-  const questions = buildQuizQuestions(sampleCards);
-  const selections: Record<string, string> = {
-    "1": questions[0].correctAnswer,
-    "2": questions[1].correctAnswer,
-    "3": "Wrong answer",
-    "4": questions[3].correctAnswer,
-    "5": "Wrong answer",
-  };
-  const summary = gradeQuiz(questions, selections);
-  assert.equal(summary.score, 3);
-  assert.equal(summary.total, 5);
-  assert.equal(summary.percentage, 60);
-  assert.equal(summary.results[0].isCorrect, true);
-  assert.equal(summary.results[2].isCorrect, false);
-});
 
 test("shuffleCards preserves all cards without mutating original array", () => {
   const originalIds = sampleCards.map((c) => c.id);

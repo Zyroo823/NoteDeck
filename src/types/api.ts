@@ -1,4 +1,5 @@
 import type { StudyGuideContent } from "@/src/lib/schemas";
+import type { SprintEligibility } from "@/src/lib/sprint/eligibility";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
 
 export interface AuthUser {
@@ -8,6 +9,8 @@ export interface AuthUser {
   role?: "admin" | "user";
   hasPassword?: boolean;
   hasGoogle?: boolean;
+  avatarId?: string;
+  frameId?: string;
 }
 
 export interface JumpBackInItem {
@@ -15,6 +18,8 @@ export interface JumpBackInItem {
   title: string;
   cardCount: number;
   lastScorePct: number | null;
+  lastAssessmentLabel?: string;
+  lastAssessmentMode?: "test" | "mock" | "match";
   updatedAt: string;
 }
 
@@ -32,6 +37,10 @@ export interface LibrarySetSummary {
   title: string;
   sourceType: "manual" | "ai" | "audio";
   cardCount: number;
+  canMatch?: boolean;
+  sprintEligibility?: SprintEligibility;
+  canStartTest?: boolean;
+  canMockTest?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -65,6 +74,9 @@ export interface StudyGroupDetail extends StudyGroupSummary {
 }
 
 export interface QuizAttemptSummary {
+  label: string;
+  attemptType: "set_test" | "practice_test" | "mock_test" | "match";
+  verified: boolean;
   id: string;
   score: number;
   total: number;
@@ -79,6 +91,7 @@ export interface StudyNotification {
   createdAt: string;
   read: boolean;
   setId?: string;
+  assessmentMode?: "test" | "mock" | "match";
 }
 
 export interface NotificationInbox {
@@ -91,6 +104,8 @@ export interface StudySetDetail {
     id: string;
     title: string;
     sourceType: "manual" | "ai" | "audio";
+    hasGeneratedTest: boolean;
+    hasMockTest?: boolean;
     createdAt: string;
     updatedAt: string;
   };

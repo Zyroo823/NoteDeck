@@ -1,7 +1,11 @@
 import { writeDb, type DatabaseState, type FolderRecord } from "./store";
+import type { PointTransactionRecord } from "./wallet";
 
 type StudyRows = Pick<DatabaseState, "studySets" | "cards" | "studyGuides" | "quizAttempts" | "generationJobs"> & {
   folders: FolderRecord[];
+  pointTransactions: PointTransactionRecord[];
+  matchRounds: NonNullable<DatabaseState["matchRounds"]>;
+  sprintRounds: NonNullable<DatabaseState["sprintRounds"]>;
 };
 
 // Open a fresh scope for each synchronous read/modify/write. Cards inherit ownership from their deck.
@@ -16,6 +20,9 @@ export function openStudyData(userId: string, allRows: DatabaseState) {
     cards: allRows.cards.filter((card) => ownedSetIds.has(card.setId)),
     studyGuides: allRows.studyGuides.filter(owns),
     quizAttempts: allRows.quizAttempts.filter(owns),
+    pointTransactions: (allRows.pointTransactions ?? []).filter(owns),
+    matchRounds: (allRows.matchRounds ?? []).filter(owns),
+    sprintRounds: (allRows.sprintRounds ?? []).filter(owns),
     generationJobs: allRows.generationJobs.filter(owns),
   };
 
@@ -34,8 +41,9 @@ export function openStudyData(userId: string, allRows: DatabaseState) {
       const setIds = new Set(data.studySets.map((set) => set.id));
       const folderIds = new Set(data.folders.map((folder) => folder.id));
       const studyItems = [...data.studySets, ...data.studyGuides];
-      const ownerRows = [...studyItems, ...data.folders, ...data.quizAttempts, ...data.generationJobs];
-      if (!ownerRows.every(owns) ||
+      const ownerRows = [...studyItems, ...data.folders, ...data.quizAttempts, ...data.generationJobs, ...data.pointTransactions];
+      if (!ownerRows.every(owns) || data.matchRounds.some(r => !owns(r) || !setIds.has(r.setId)) ||
+          data.sprintRounds.some(r => !owns(r) || !setIds.has(r.setId)) ||
           studyItems.some((item) => item.folderId != null && !folderIds.has(item.folderId)) ||
           data.cards.some((card) => !setIds.has(card.setId)) ||
           data.studyGuides.some((guide) => guide.setId !== null && !setIds.has(guide.setId)) ||
@@ -49,6 +57,9 @@ export function openStudyData(userId: string, allRows: DatabaseState) {
         cards: merge(allRows.cards.filter((card) => !ownedSetIds.has(card.setId)), data.cards),
         studyGuides: merge(allRows.studyGuides.filter((row) => !owns(row)), data.studyGuides),
         quizAttempts: merge(allRows.quizAttempts.filter((row) => !owns(row)), data.quizAttempts),
+        pointTransactions: merge((allRows.pointTransactions ?? []).filter((row) => !owns(row)), data.pointTransactions),
+        matchRounds: merge((allRows.matchRounds ?? []).filter(row => !owns(row)), data.matchRounds),
+        sprintRounds: merge((allRows.sprintRounds ?? []).filter(row => !owns(row)), data.sprintRounds),
         generationJobs: merge(allRows.generationJobs.filter((row) => !owns(row)), data.generationJobs),
       }, allRows);
     },

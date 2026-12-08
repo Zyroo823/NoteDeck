@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { AuthScreen } from "@/src/components/AuthScreen";
 import { AppShell } from "@/src/components/AppShell";
@@ -7,8 +7,12 @@ import { LandingPage } from "@/src/components/LandingPage";
 import { LibraryView } from "@/src/components/LibraryView";
 import { SetFormView } from "@/src/components/SetFormView";
 import { StudySetView } from "@/src/components/StudySetView";
+import { MatchGameView } from "@/src/components/MatchGameView";
+import { ActivityPage } from "@/src/components/ActivityPage";
+import { assessmentPath, mockTestPath } from "@/src/lib/assessmentRoutes";
 import { StudyGuideView } from "@/src/components/StudyGuideView";
 import { SettingsView } from "@/src/components/SettingsView";
+import { StudyProfileView } from "@/src/components/StudyProfileView";
 import { AdminView } from "@/src/components/AdminView";
 import { GenerateModal } from "@/src/components/GenerateModal";
 import { FolderView } from "@/src/components/FolderView";
@@ -19,6 +23,9 @@ import { StudyGroupsView, StudyGroupView } from "@/src/components/StudyGroupsVie
 import { useNotifications } from "@/src/lib/useNotifications";
 import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
+
+const GamesView = lazy(() => import("./components/GamesView"));
+const SprintStage = lazy(() => import("./components/sprint/SprintStage"));
 
 function getInitialTheme(): "dark" | "light" {
   if (typeof window === "undefined") return "dark";
@@ -31,8 +38,8 @@ function readCurrentUrlPath(): string {
 }
 
 function isKnownPath(pathname: string): boolean {
-  return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/settings", "/help", "/notifications", "/admin", "/sets/new", "/study-groups"].includes(pathname) ||
-    /^\/(?:sets\/[^/]+(?:\/edit)?|guides\/[^/]+|folders\/[^/]+|study-groups\/[^/]+)$/.test(pathname);
+  return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/games", mockTestPath, "/profile", "/settings", "/help", "/notifications", "/admin", "/sets/new", "/study-groups"].includes(pathname) ||
+    /^\/(?:sets\/[^/]+(?:\/(?:edit|match|sprint))?|guides\/[^/]+|folders\/[^/]+|study-groups\/[^/]+)$/.test(pathname);
 }
 
 export default function App() {
@@ -51,11 +58,13 @@ export default function App() {
   } | null>(null);
   const [folderRetry, setFolderRetry] = useState(0);
   const pageRef = useRef<HTMLDivElement>(null);
+  const matchReturnSet = useRef<string | null>(null);
+  const guardHistory = useRef<((event: PopStateEvent) => boolean) | null>(null);
   const userId = user?.id;
   const notifications = useNotifications(userId, currentPath);
 
   const navigate = useCallback((nextPath: string) => {
-    window.history.pushState({}, "", nextPath);
+    window.history.pushState({ navIndex: (window.history.state?.navIndex ?? 0) + 1 }, "", nextPath);
     setCurrentPath(nextPath);
     if (nextPath === "/login") setAuthMode("login");
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -63,7 +72,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    function handlePopState() {
+    if (window.history.state?.navIndex == null) {
+      window.history.replaceState({ ...window.history.state, navIndex: 0 }, "");
+    }
+    function handlePopState(event: PopStateEvent) {
+      if (guardHistory.current?.(event)) return;
       const next = readCurrentUrlPath();
       setCurrentPath(next);
       if (next.startsWith("/signup")) setAuthMode("signup");
@@ -138,6 +151,14 @@ export default function App() {
 
   const parsedUrl = new URL(currentPath, "http://localhost");
   const pathname = parsedUrl.pathname.replace(/\/+$/, "") || "/";
+  const legacyMatchId = pathname === "/games" ? parsedUrl.searchParams.get("setId") : null;
+  useLayoutEffect(() => {
+    if (!legacyMatchId) return;
+    const target = assessmentPath(legacyMatchId, "match");
+    window.history.replaceState(window.history.state, "", target);
+    setCurrentPath(target);
+  }, [legacyMatchId]);
+  if (legacyMatchId) return null;
 
   function withAssistant(page: ReactNode) {
     return <AssistantFrame pageRef={pageRef} pathname={pathname} userId={userId} onNavigate={navigate}>{page}</AssistantFrame>;
@@ -185,6 +206,21 @@ export default function App() {
   const searchQuery = parsedUrl.searchParams.get("q") ?? "";
   const typeParam = parsedUrl.searchParams.get("type");
   const modeParam = parsedUrl.searchParams.get("mode");
+  const setMatch = pathname.match(/^\/sets\/([^/]+)$/);
+  const gameMatch = pathname.match(/^\/sets\/([^/]+)\/match$/);
+  const sprint = pathname.match(/^\/sets\/([^/]+)\/sprint$/);
+  if (sprint) return <Suspense fallback={<main role="status" className="p-6">Loading Study Sprint…</main>}>
+    <SprintStage key={sprint[1]} setPath={sprint[1]} onNavigate={navigate} guardHistory={guardHistory} />
+  </Suspense>;
+  if (gameMatch) {
+    const setId = gameMatch[1];
+    return <MatchGameView key={setId} setId={setId} onBack={() => {
+      matchReturnSet.current = setId;
+      navigate(`/sets/${setId}`);
+    }} />;
+  }
+  // Preserve old links that pointed to the Mock Test tab.
+  const legacyMockSetId = modeParam === "mock" && pathname !== "/sets/new" ? setMatch?.[1] : undefined;
   const currentFolders = folderList?.userId === user.id ? folderList : null;
 
   function renderMainRoute() {
@@ -203,7 +239,7 @@ export default function App() {
       return <NotificationsView inbox={notifications.inbox} error={notifications.error} saving={notifications.saving}
         onRefresh={() => void notifications.update()}
         onMarkRead={(ids) => void notifications.update(ids)}
-        onOpenSet={(setId) => navigate(`/sets/${encodeURIComponent(setId)}`)}
+        onOpenSet={(setId, mode) => navigate(assessmentPath(setId, mode))}
         onOpenGenerate={() => setGenerateOpen(true)} />;
     }
 
@@ -222,6 +258,15 @@ export default function App() {
 
     if (pathname === "/sets/new") {
       return <SetFormView mode="create" onNavigate={navigate} />;
+    }
+
+    if (pathname === "/games") return <Suspense fallback={<p role="status">Loading games…</p>}>
+      <GamesView picking={parsedUrl.searchParams.get("game") === "sprint"} onNavigate={navigate} />
+    </Suspense>;
+
+    if (pathname === mockTestPath || legacyMockSetId) {
+      return <ActivityPage setId={legacyMockSetId ?? parsedUrl.searchParams.get("setId")}
+        onNavigate={navigate} onAttemptSaved={() => void notifications.update()} />;
     }
 
     const folderMatch = pathname.match(/^\/folders\/([^/]+)$/);
@@ -270,12 +315,18 @@ export default function App() {
       return <SetFormView mode="edit" setId={editMatch[1]} onNavigate={navigate} />;
     }
 
-    const setMatch = pathname.match(/^\/sets\/([^/]+)$/);
     if (setMatch) {
       return (
         <StudySetView
+          key={setMatch[1]}
           setId={setMatch[1]}
-          initialMode={modeParam === "test" ? "test" : "flashcards"}
+          matchButtonRef={button => {
+            if (button && matchReturnSet.current === setMatch[1]) {
+              matchReturnSet.current = null;
+              button.focus();
+            }
+          }}
+          mode={modeParam === "test" || modeParam === "chat" ? modeParam : "flashcards"}
           onNavigate={navigate}
         />
       );
@@ -285,6 +336,9 @@ export default function App() {
     if (guideMatch) {
       return <StudyGuideView guideId={guideMatch[1]} onNavigate={navigate} />;
     }
+
+    if (pathname === "/profile") return <StudyProfileView key={userId}
+      onAppearanceChange={({ avatar: avatarId, frame: frameId }) => setUser(current => current && current.id === userId ? { ...current, avatarId, frameId } : current)} />;
 
     if (pathname === "/settings") {
       return (

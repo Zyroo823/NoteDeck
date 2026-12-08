@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Campus Line · Study Sprint preview</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="./sprint-preview.css">
+</head>
+<body>
+  <header class="mast"><div class="shell mast-inner">
+    <div class="brand"><img src="/favicon.svg" width="29" height="29" alt="">NoteDeck <span class="slash">/</span> <span class="product">Study Sprint</span></div>
+    <span class="dev-label">Development preview</span>
+  </div></header>
+  <main class="shell">
+    <h1>Campus Line<span class="route-mark" aria-hidden="true"><i></i><i></i><i></i></span></h1>
+    <div class="layout">
+      <section class="viewer" aria-label="Course preview">
+        <div class="canvas-stage"><canvas id="course" role="img" aria-label="Campus Line runner and three tracks">Canvas 2D support is required to view the course.</canvas>
+          <div id="station-sign"><span aria-hidden="true"></span><b id="station-name">Library Walk</b></div>
+        </div>
+        <div class="transport">
+          <button id="play" type="button" disabled><span aria-hidden="true" class="play-icon"></span><span id="play-text">Play preview</span></button>
+          <div class="meters"><div><span>Distance</span><strong id="distance">–</strong></div>
+            <div><span>Runner</span><strong id="pose">–</strong></div></div>
+        </div>
+      </section>
+      <aside>
+        <h2>Line map</h2>
+        <div class="stations" aria-label="Preview a section">
+          <button type="button" data-scene="library" aria-pressed="true"><i></i>Library Walk</button>
+          <button type="button" data-scene="platform" aria-pressed="false"><i></i>Campus platform</button>
+          <button type="button" data-scene="bridge" aria-pressed="false"><i></i>Open skybridge</button>
+        </div>
+        <label for="inspect">Inspect</label>
+        <select id="inspect">
+          <option value="">Choose a detail…</option>
+          <optgroup label="Course"><option value="shuttle">Shuttle train</option><option value="cart">Freight cart</option><option value="hurdle">Low hurdle</option><option value="gantry">Overhead gantry</option><option value="gate">Gate frames</option></optgroup>
+          <optgroup label="Runner"><option value="idle">Idle</option><option value="run">Run</option><option value="jump">Jump</option><option value="slide">Slide</option><option value="crash">Crash</option></optgroup>
+        </select>
+        <p>Play to follow the runner automatically, or choose a detail to see it up close.</p>
+      </aside>
+    </div>
+    <p id="status" role="status" class="sr-only"></p>
+  </main>
+  <script type="module" src="./sprint-preview.ts"></script>
+</body></html>
