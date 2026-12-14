@@ -4,7 +4,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { settingsProfileUpdateSchema } from "../src/lib/schemas";
+import { defaultAccountSettings, settingsProfileUpdateSchema } from "../src/lib/schemas";
+import { studyGenerationInstruction } from "./ai";
+
+test("AI generation keeps source grounding with the requested language and difficulty", () => {
+  const source = studyGenerationInstruction({ generationLanguage: "source", generationDifficulty: "medium" });
+  assert.match(source, /Use the source language/);
+  assert.match(source, /comprehension and simple comparisons/);
+  const filipino = studyGenerationInstruction({ generationLanguage: "fil", generationDifficulty: "hard" });
+  assert.match(filipino, /Test in Filipino/);
+  assert.match(filipino, /application, comparison and inference grounded in the source/);
+  assert.match(filipino, /Use ONLY facts present in the provided source material/);
+});
 
 test("Settings names preserve punctuation after normalization", () => {
   assert.deepEqual(settingsProfileUpdateSchema.parse({ name: "  John\t Mar\u200B Z. O'Neil-Aledon\u0000 " }),
@@ -53,7 +64,16 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
   }
   const owner = await signup("owner");
   const other = await signup("other");
-  const settingsDefaults = { theme: "dark", reduceMotion: false, textSize: "normal" };
+  const settingsDefaults = defaultAccountSettings;
+
+  await t.test("generation rejects unknown language and difficulty before creating a job", async () => {
+    for (const query of ["generationLanguage=unknown", "generationDifficulty=extreme", "generationDifficulty=easy&generationDifficulty=hard"]) {
+      const response = await request(`/generate?${query}`, owner.cookie, "POST", { text: "Sufficient test notes for a generation request." });
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).error, /output language and generation difficulty/);
+    }
+    assert.equal((await readDb()).generationJobs.length, 0);
+  });
 
   await t.test("settings work for existing accounts and reject unauthorized or invalid updates", async () => {
     const before = await readDb();
@@ -68,7 +88,9 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
     assert.equal(crossOrigin.status, 403);
     assert.equal((await crossOrigin.json()).error.code, "forbidden");
 
-    for (const invalid of [{}, { theme: "solar" }, { reduceMotion: "yes" }, { textSize: "tiny" }, { userId: other.id, theme: "light" }]) {
+    for (const invalid of [{}, { theme: "solar" }, { reduceMotion: "yes" }, { textSize: "tiny" },
+      { userId: other.id, theme: "light" }, { dailyStudyGoal: 4 }, { dailyStudyGoal: 201 }, { flashcardFirstSide: "back" },
+      { quizQuestionCount: 11 }, { quizTimer: "yes" }, { generationLanguage: "unknown" }, { generationDifficulty: "extreme" }]) {
       const response = await request("/settings", owner.cookie, "PATCH", invalid);
       assert.equal(response.status, 400);
       assert.equal((await response.json()).error.code, "invalid_request");
@@ -78,12 +100,12 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
 
   await t.test("separate settings changes merge, persist and stay scoped to the current user", async () => {
     const updates = await Promise.all([
-      request("/settings", owner.cookie, "PATCH", { theme: "system" }),
+      request("/settings", owner.cookie, "PATCH", { theme: "system", dailyStudyGoal: 45, quizTimer: true, generationLanguage: "fil" }),
       request("/settings", owner.cookie, "PATCH", { textSize: "large", reduceMotion: true }),
     ]);
     assert.deepEqual(updates.map(({ status }) => status), [200, 200]);
-    const after = { theme: "system", textSize: "large", reduceMotion: true };
-    assert.deepEqual((await (await request("/settings", owner.cookie)).json()).settings, after);
+    const after = { theme: "system", textSize: "large", reduceMotion: true, dailyStudyGoal: 45, quizTimer: true, generationLanguage: "fil" };
+    assert.deepEqual((await (await request("/settings", owner.cookie)).json()).settings, { ...settingsDefaults, ...after });
     assert.deepEqual((await (await request("/settings", other.cookie)).json()).settings, settingsDefaults);
     const db = await readDb();
     assert.deepEqual(db.users.find((user) => user.id === owner.id)?.settings, after);
@@ -139,7 +161,8 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
     assert(!raw.includes("Other private set"));
     assert(!/passwordHash|googleSubject|private-google-fixture|inviteCode/.test(raw));
     const data = JSON.parse(raw);
-    assert.deepEqual(data.settings, { theme: "system", textSize: "large", reduceMotion: true });
+    assert.deepEqual(data.settings, { ...settingsDefaults, theme: "system", textSize: "large", reduceMotion: true,
+      dailyStudyGoal: 45, quizTimer: true, generationLanguage: "fil" });
     assert.equal(data.cards.length, 5000);
     assert.equal(data.studySets.length, 1);
   });

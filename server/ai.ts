@@ -1,6 +1,6 @@
 import { ApiError, FinishReason, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { generatedTestSchema, mockTestSchema, type GeneratedTest, type MockTest } from "./generated-test";
-import { aiGenerationOutputSchema, type AiGenerationOutput } from "../src/lib/schemas";
+import { aiGenerationOutputSchema, generationLanguageLabels, type AiGenerationOutput, type GenerationPreferences } from "../src/lib/schemas";
 import { cleanPlainText } from "../src/lib/studyLogic";
 import type { StudyChatTurn } from "../src/types/api";
 import { MAX_ASSISTANT_ANSWER, type AssistantRequest } from "../src/chatbot/assistant";
@@ -40,7 +40,19 @@ Follow these strict rules:
 3. Generate 10 to 50 flashcards depending on source length (if the source is short, generate at least 3 high-value cards and never pad with duplicates).
 4. Keep each term concise and each definition clear in 1 to 2 sentences.
 5. Produce a study guide with a clear summary, key_concepts (each with heading and bullet points), and important_terms.
-6. Create an easy-to-medium multiple-choice Test. Use up to 10 distinct questions on main ideas, comprehension and simple comparisons. For short notes, write only the questions the source can support. Use four distinct choices with exactly one correct answer. Record the zero-based index of that answer as correctIndex. Ground each answer in the source. Keep distractors plausible and avoid trick questions, answer-position patterns, and options such as "all of the above".`;
+6. Create a multiple-choice Test with up to 10 distinct questions. For short notes, write only the questions the source can support. Use four distinct choices with exactly one correct answer. Record the zero-based index of that answer as correctIndex. Ground each answer in the source. Keep distractors plausible and avoid trick questions, answer-position patterns, and options such as "all of the above".`;
+
+const generationDifficultyInstructions = {
+  easy: "Explain key ideas simply and emphasize direct recall and recognition in the flashcards and Test.",
+  medium: "Emphasize main ideas, comprehension and simple comparisons in the flashcards and Test.",
+  hard: "Emphasize application, comparison and inference grounded in the source. Use challenging flashcards and Test questions where the source supports them.",
+};
+
+export function studyGenerationInstruction({ generationLanguage, generationDifficulty }: GenerationPreferences) {
+  const language = generationLanguage === "source" ? "Use the source language for the study material." :
+    `Write the flashcards, study guide, title and Test in ${generationLanguageLabels[generationLanguage]}. Preserve relevant names and terms.`;
+  return `${SYSTEM_INSTRUCTIONS}\n7. ${language}\n8. ${generationDifficultyInstructions[generationDifficulty]}`;
+}
 
 const RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -189,6 +201,7 @@ export function isGeminiUnavailable(error: unknown): boolean {
 
 export async function generateStudyMaterials(
   source: ExtractedSourcePayload,
+  preferences: GenerationPreferences,
   onStage?: (message: string) => void | Promise<void>
 ): Promise<{ preview: AiGenerationOutput; generatedTest: GeneratedTest }> {
   const ai = getGeminiClient();
@@ -205,7 +218,7 @@ export async function generateStudyMaterials(
       model,
       contents: { parts },
       config: {
-        systemInstruction: SYSTEM_INSTRUCTIONS,
+        systemInstruction: studyGenerationInstruction(preferences),
         responseMimeType: "application/json",
         responseSchema: RESPONSE_SCHEMA,
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },

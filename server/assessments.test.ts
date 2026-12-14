@@ -556,4 +556,29 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
     const exported = await (await request("/account/export", other)).json();
     assert.equal(exported.assessments.length, 1);
   });
+
+  await t.test("short quizzes keep their issued questions and award the correct fraction of full points", async () => {
+    const learner = await signup("ShortQuiz");
+    const id = await createSet(learner);
+    const startWith = (questionCount: number) => request("/assessments", learner, "POST", { setId: id, questionCount });
+    assert.equal((await startWith(0)).status, 400);
+    assert.equal((await startWith(11)).status, 400);
+    const shortened: AttemptView = await (await startWith(1)).json();
+    assert.equal(shortened.questions.length, 1);
+    assert.deepEqual(await (await startWith(10)).json(), shortened);
+
+    const complete = async (view: AttemptView, expectedStatus = 201) => {
+      const answers = selections(view, view.questions.map(({ prompt }) => prompt === "Count one" ? "One" : "Two"));
+      const response = await request(`/assessments/${view.id}/submit`, learner, "POST", { answers });
+      assert.equal(response.status, expectedStatus);
+      return (await response.json() as AttemptView).result!;
+    };
+    const shortResult = await complete(shortened);
+    assert.equal(shortResult.total, 1);
+    assert.equal(shortResult.pointsEarned, 22);
+    assert.deepEqual(await complete(shortened, 200), shortResult);
+    const full: AttemptView = await (await startWith(10)).json();
+    assert.equal(full.questions.length, 2);
+    assert.equal((await complete(full)).pointsEarned, 23);
+  });
 });

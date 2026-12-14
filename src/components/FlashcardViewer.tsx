@@ -1,35 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Maximize2, Minimize2, RotateCcw, Shuffle } from "lucide-react";
 import { shuffleCards, type StudyCardItem } from "@/src/lib/studyLogic";
+import type { AccountSettings } from "@/src/lib/schemas";
 
 interface FlashcardViewerProps {
   cards: StudyCardItem[];
+  preferences: Pick<AccountSettings, "flashcardShuffle" | "flashcardFirstSide">;
 }
 
-export function FlashcardViewer({ cards }: FlashcardViewerProps) {
-  const [deck, setDeck] = useState<StudyCardItem[]>(cards);
+export function FlashcardViewer({ cards, preferences }: FlashcardViewerProps) {
+  const [deck, setDeck] = useState(() => preferences.flashcardShuffle ? shuffleCards(cards) : cards);
   const [index, setIndex] = useState(0);
-  const [flipped, setFlipped] = useState(false);
-  const [shuffled, setShuffled] = useState(false);
+  const [firstSide, setFirstSide] = useState(preferences.flashcardFirstSide);
+  const [flipped, setFlipped] = useState(preferences.flashcardFirstSide === "definition");
+  const [shuffled, setShuffled] = useState(preferences.flashcardShuffle);
+  const lastCards = useRef(cards);
   const [fullscreen, setFullscreen] = useState(false);
   const flipButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    setDeck(cards);
+    if (lastCards.current === cards) return;
+    lastCards.current = cards;
+    setDeck(shuffled ? shuffleCards(cards) : cards);
     setIndex(0);
-    setFlipped(false);
-    setShuffled(false);
-  }, [cards]);
+    setFlipped(firstSide === "definition");
+  }, [cards, firstSide, shuffled]);
 
   const goPrev = useCallback(() => {
-    setFlipped(false);
+    setFlipped(firstSide === "definition");
     setIndex((prev) => (prev > 0 ? prev - 1 : prev));
-  }, []);
+  }, [firstSide]);
 
   const goNext = useCallback(() => {
-    setFlipped(false);
+    setFlipped(firstSide === "definition");
     setIndex((prev) => (prev < deck.length - 1 ? prev + 1 : prev));
-  }, [deck.length]);
+  }, [deck.length, firstSide]);
 
   const toggleFlip = useCallback(() => {
     setFlipped((prev) => !prev);
@@ -63,7 +68,7 @@ export function FlashcardViewer({ cards }: FlashcardViewerProps) {
   }, [toggleFlip, goPrev, goNext, fullscreen]);
 
   function handleShuffle() {
-    setFlipped(false);
+    setFlipped(firstSide === "definition");
     setIndex(0);
     if (shuffled) {
       setDeck(cards);
@@ -75,7 +80,7 @@ export function FlashcardViewer({ cards }: FlashcardViewerProps) {
   }
 
   function handleReset() {
-    setFlipped(false);
+    setFlipped(firstSide === "definition");
     setIndex(0);
   }
 
@@ -99,6 +104,18 @@ export function FlashcardViewer({ cards }: FlashcardViewerProps) {
           : "space-y-4"
       }
     >
+      <label className="flex w-fit flex-wrap items-center gap-2 text-sm font-medium">
+        Show first
+        <select value={firstSide} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#141926]"
+          onChange={(event) => {
+            const side = event.target.value === "definition" ? "definition" : "term";
+            setFirstSide(side);
+            setFlipped(side === "definition");
+          }}>
+          <option value="term">Term</option>
+          <option value="definition">Definition</option>
+        </select>
+      </label>
       <div className="perspective-1000 mx-auto flex w-full flex-1 flex-col justify-center">
         <button
           ref={flipButton}

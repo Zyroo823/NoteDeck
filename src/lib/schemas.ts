@@ -39,10 +39,36 @@ export const settingsProfileUpdateSchema = z.strictObject({
     .pipe(z.string().min(2, "Enter at least 2 characters.").max(60, "Enter no more than 60 characters.")),
 });
 
+export const generationLanguageLabels = {
+  source: "Same as the source",
+  en: "English",
+  fil: "Filipino",
+  es: "Spanish",
+  fr: "French",
+  de: "German",
+  ja: "Japanese",
+  ko: "Korean",
+  zh: "Mandarin Chinese",
+} as const;
+
+export const generationPreferencesSchema = z.strictObject({
+  generationLanguage: z.enum(Object.keys(generationLanguageLabels) as (keyof typeof generationLanguageLabels)[]),
+  generationDifficulty: z.enum(["easy", "medium", "hard"]),
+});
+
+export type GenerationPreferences = z.infer<typeof generationPreferencesSchema>;
+export const quizQuestionCountSchema = z.number().int().min(1).max(10);
+
 export const accountSettingsSchema = z.strictObject({
   theme: z.enum(["system", "light", "dark"]),
   reduceMotion: z.boolean(),
   textSize: z.enum(["normal", "large"]),
+  dailyStudyGoal: z.number().int().min(5).max(200),
+  flashcardShuffle: z.boolean(),
+  flashcardFirstSide: z.enum(["term", "definition"]),
+  quizQuestionCount: quizQuestionCountSchema,
+  quizTimer: z.boolean(),
+  ...generationPreferencesSchema.shape,
 });
 
 export type AccountSettings = z.infer<typeof accountSettingsSchema>;
@@ -50,6 +76,13 @@ export const defaultAccountSettings: Readonly<AccountSettings> = {
   theme: "dark",
   reduceMotion: false,
   textSize: "normal",
+  dailyStudyGoal: 20,
+  flashcardShuffle: false,
+  flashcardFirstSide: "term",
+  quizQuestionCount: 10,
+  quizTimer: false,
+  generationLanguage: "source",
+  generationDifficulty: "medium",
 };
 
 export const accountSettingsPatchSchema = accountSettingsSchema.partial()

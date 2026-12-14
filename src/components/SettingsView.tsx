@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { accountSettingsSchema, settingsProfileUpdateSchema, setPasswordSchema, type AccountSettings } from "@/src/lib/schemas";
+import { accountSettingsSchema, generationLanguageLabels, settingsProfileUpdateSchema, setPasswordSchema, type AccountSettings } from "@/src/lib/schemas";
 import type { AuthUser } from "@/src/types/api";
 
 type SettingsError = string | { code: string; message: string };
@@ -11,6 +11,32 @@ function errorText(error: SettingsError | undefined, fallback: string) {
 const fieldClass = "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:border-slate-700 dark:bg-[#0B0E17] dark:text-slate-100";
 const outlineButton = "inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] disabled:bg-slate-100 disabled:text-slate-600 dark:border-slate-700 dark:disabled:bg-slate-800 dark:disabled:text-slate-300";
 const primaryButton = "min-h-11 rounded-xl bg-[#494bd2] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#4B5CE8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700 dark:focus-visible:ring-offset-[#141926] dark:disabled:bg-slate-800 dark:disabled:text-slate-300";
+
+function NumberPreference({ id, label, value, min, max, onChange }: {
+  id: string; label: string; value: number; min: number; max: number; onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const numeric = draft === null ? value : Number(draft);
+  const invalid = !Number.isInteger(numeric) || numeric < min || numeric > max;
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium">{label}</label>
+      <input id={id} type="number" inputMode="numeric" min={min} max={max} step={1}
+        value={draft ?? value} className={fieldClass} aria-invalid={invalid}
+        aria-describedby={`${id}-range`}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (invalid) return;
+          if (numeric !== value) onChange(numeric);
+          setDraft(null);
+        }}
+        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+      <p id={`${id}-range`} className={`mt-1 text-sm ${invalid ? "text-red-700 dark:text-red-300" : "text-slate-600 dark:text-slate-300"}`} aria-live="polite">
+        {invalid ? `Enter a whole number from ${min} to ${max}.` : `${min}–${max}`}
+      </p>
+    </div>
+  );
+}
 
 function PasswordField({ id, name, label, autoComplete, minLength, value, onChange, describedBy }: {
   id: string;
@@ -70,11 +96,28 @@ export function SettingsView({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
+  const [savingSection, setSavingSection] = useState<"appearance" | "study">("appearance");
   const [nameEdited, setNameEdited] = useState(false);
   const profileRequest = useRef<AbortController | null>(null);
   const parsedName = settingsProfileUpdateSchema.safeParse({ name });
   const nameError = nameEdited && !parsedName.success ? parsedName.error.issues[0]?.message : undefined;
   const canSaveName = parsedName.success && parsedName.data.name !== user.name;
+
+  function updatePreferences(section: "appearance" | "study", patch: Partial<AccountSettings>) {
+    setSavingSection(section);
+    onUpdateAppearance(patch);
+  }
+
+  function preferenceSaveStatus(section: "appearance" | "study") {
+    if (section !== savingSection) return null;
+    return <div className="mt-3">
+      <p role="status" aria-live="polite" className="text-sm text-slate-600 dark:text-slate-300">
+        {themeSaveStatus === "loading" ? "Loading account preferences…" :
+          themeSaveStatus === "saving" ? "Saving…" : themeSaveStatus === "saved" ? "Saved" : ""}
+      </p>
+      {themeSaveError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{themeSaveError}</p>}
+    </div>;
+  }
 
   useEffect(() => () => profileRequest.current?.abort(), []);
   const [deleteEmail, setDeleteEmail] = useState("");
@@ -308,7 +351,7 @@ export function SettingsView({
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Manage your profile, password, theme, and account data.
+          Manage your profile, password, appearance, study preferences, and account data.
         </p>
       </div>
 
@@ -434,7 +477,7 @@ export function SettingsView({
             <select id="settings-theme" className={fieldClass} value={appearance.theme} aria-describedby="settings-active-theme"
               onChange={(event) => {
                 const theme = accountSettingsSchema.shape.theme.safeParse(event.target.value);
-                if (theme.success) onUpdateAppearance({ theme: theme.data });
+                if (theme.success) updatePreferences("appearance", { theme: theme.data });
               }}>
               <option value="system">System</option>
               <option value="light">Light</option>
@@ -449,7 +492,7 @@ export function SettingsView({
             <label className="flex min-h-11 w-fit items-center gap-3 text-sm font-medium">
               <input type="checkbox" className="size-5 shrink-0 accent-indigo-600" checked={appearance.reduceMotion}
                 aria-describedby="settings-motion-note"
-                onChange={(event) => onUpdateAppearance({ reduceMotion: event.target.checked })} />
+                onChange={(event) => updatePreferences("appearance", { reduceMotion: event.target.checked })} />
               <span>Reduce motion</span>
             </label>
             <p id="settings-motion-note" className="text-sm text-slate-600 dark:text-slate-300">
@@ -461,23 +504,77 @@ export function SettingsView({
             <select id="settings-text-size" className={fieldClass} value={appearance.textSize}
               onChange={(event) => {
                 const textSize = accountSettingsSchema.shape.textSize.safeParse(event.target.value);
-                if (textSize.success) onUpdateAppearance({ textSize: textSize.data });
+                if (textSize.success) updatePreferences("appearance", { textSize: textSize.data });
               }}>
               <option value="normal">Normal</option>
               <option value="large">Large</option>
             </select>
           </div>
         </fieldset>
-        <div className="mt-3">
-          <p role="status" aria-live="polite" className="text-sm text-slate-600 dark:text-slate-300">
-            {themeSaveStatus === "loading" ? "Loading appearance preferences…" :
-              themeSaveStatus === "saving" ? "Saving…" : themeSaveStatus === "saved" ? "Saved" : ""}
-          </p>
-          {themeSaveError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{themeSaveError}</p>}
+        {preferenceSaveStatus("appearance")}
           {themeSaveStatus === "error" && !appearanceAvailable && (
             <button type="button" onClick={onRetryTheme} className={`${outlineButton} mt-2`}>Retry loading preferences</button>
           )}
-        </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+        <h2 className="text-base font-bold">Study preferences</h2>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Choose the starting options for new study sessions. You can change them for each session.</p>
+        <fieldset disabled={!appearanceAvailable} className="mt-4 max-w-lg space-y-5">
+          <legend className="sr-only">Study preferences</legend>
+          <NumberPreference id="study-goal" label="Daily study goal (cards per day)" value={appearance.dailyStudyGoal} min={5} max={200}
+            onChange={(dailyStudyGoal) => updatePreferences("study", { dailyStudyGoal })} />
+          <fieldset className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+            <legend className="pr-2 text-sm font-semibold">Flashcards</legend>
+            <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+              <input type="checkbox" checked={appearance.flashcardShuffle} className="size-5 shrink-0 accent-indigo-600"
+                onChange={(event) => updatePreferences("study", { flashcardShuffle: event.target.checked })} />
+              Shuffle flashcards
+            </label>
+            <label htmlFor="study-first-side" className="block text-sm font-medium">Show first</label>
+            <select id="study-first-side" className={fieldClass} value={appearance.flashcardFirstSide}
+              onChange={(event) => updatePreferences("study", { flashcardFirstSide: event.target.value === "definition" ? "definition" : "term" })}>
+              <option value="term">Term</option>
+              <option value="definition">Definition</option>
+            </select>
+          </fieldset>
+          <fieldset className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+            <legend className="pr-2 text-sm font-semibold">Quizzes</legend>
+            <NumberPreference id="study-quiz-count" label="Questions per quiz" value={appearance.quizQuestionCount} min={1} max={10}
+              onChange={(quizQuestionCount) => updatePreferences("study", { quizQuestionCount })} />
+            <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+              <input type="checkbox" checked={appearance.quizTimer} className="size-5 shrink-0 accent-indigo-600"
+                onChange={(event) => updatePreferences("study", { quizTimer: event.target.checked })} />
+              Show elapsed time
+            </label>
+          </fieldset>
+          <fieldset className="grid gap-3 border-t border-slate-200 pt-2 sm:grid-cols-2 dark:border-slate-700">
+            <legend className="pr-2 text-sm font-semibold">AI generation</legend>
+            <div>
+              <label htmlFor="study-language" className="mb-1.5 block text-sm font-medium">Output language</label>
+              <select id="study-language" className={fieldClass} value={appearance.generationLanguage}
+                onChange={(event) => {
+                  const language = accountSettingsSchema.shape.generationLanguage.safeParse(event.target.value);
+                  if (language.success) updatePreferences("study", { generationLanguage: language.data });
+                }}>
+                {Object.entries(generationLanguageLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="study-difficulty" className="mb-1.5 block text-sm font-medium">Difficulty</label>
+              <select id="study-difficulty" className={fieldClass} value={appearance.generationDifficulty}
+                onChange={(event) => {
+                  const difficulty = accountSettingsSchema.shape.generationDifficulty.safeParse(event.target.value);
+                  if (difficulty.success) updatePreferences("study", { generationDifficulty: difficulty.data });
+                }}>
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </div>
+          </fieldset>
+        </fieldset>
+        {preferenceSaveStatus("study")}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">

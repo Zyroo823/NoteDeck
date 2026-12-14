@@ -32,7 +32,7 @@ test("settings saves debounce, preserve newer edits and roll back a failed batch
   requests[0].reject(new Error("Offline"));
   await Promise.resolve();
   assert.deepEqual(states.at(-1), {
-    settings: { theme: "dark", reduceMotion: false, textSize: "large" },
+    settings: { ...defaultAccountSettings, textSize: "large" },
     status: "error",
     error: "Offline",
   });

@@ -5,6 +5,7 @@ import type { CardRecord, QuizAttemptRecord, StudySetRecord } from "./store";
 import type { openStudyData } from "./study-data";
 import type { GeneratedTest, MockTest } from "./generated-test";
 import { pointsEarnedForAttempt, rewardAssessment, type PointTransactionRecord } from "./wallet";
+import { quizQuestionCountSchema } from "../src/lib/schemas";
 
 type StudyData = ReturnType<typeof openStudyData>["data"];
 const pendingAttemptFields = { test: "pendingAssessment", mock: "pendingMockAttempt", match: "pendingMatchAttempt" } as const;
@@ -23,6 +24,7 @@ export interface IssuedAttempt {
   version: 1;
   source: AttemptView["source"];
   startedAt: string;
+  bankSize?: number;
   questions: (AssessmentQuestion & { sourceId: string; correctChoiceId: string; explanation?: string })[];
 }
 
@@ -51,11 +53,15 @@ function issueGeneratedTest(test: GeneratedTest | MockTest): IssuedAttempt["ques
   });
 }
 
-const startInput = z.strictObject({ setId: z.string().min(1).max(256), mode: z.enum(["test", "mock", "match"]).default("test") });
+const startInput = z.strictObject({
+  setId: z.string().min(1).max(256),
+  mode: z.enum(["test", "mock", "match"]).default("test"),
+  questionCount: quizQuestionCountSchema.optional(),
+});
 
 export function startAssessment(data: StudyData, body: unknown) {
   const input = startInput.safeParse(body);
-  if (!input.success) throw new AssessmentError(400, "Choose a study set.");
+  if (!input.success) throw new AssessmentError(400, "Choose a study set and a question count from 1 to 10.");
   const set = data.studySets.find(s => s.id === input.data.setId);
   if (!set) throw new AssessmentError(404, "Study set not found.");
   if (input.data.mode === "match") throw new AssessmentError(410, "Start Match from the game board.");
@@ -70,9 +76,15 @@ export function startAssessment(data: StudyData, body: unknown) {
   if (pending?.source === source && !expired(pending)) {
     return { view: attemptView(set.id, pending), created: false };
   }
+  const count = input.data.questionCount ?? generated.length;
+  // Keep the existing order for full quizzes. Short quizzes use a sample of the saved bank.
+  const issuedQuestions = issueGeneratedTest(generated);
+  const shortened = count < issuedQuestions.length;
   const issued: IssuedAttempt = {
     id: randomUUID(), version: 1, startedAt: new Date().toISOString(),
-    source, questions: issueGeneratedTest(generated),
+    source,
+    questions: shortened ? shuffled(issuedQuestions).slice(0, count) : issuedQuestions,
+    ...(shortened ? { bankSize: issuedQuestions.length } : {}),
   };
   set[field] = issued;
   return { view: attemptView(set.id, issued), created: true };

@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { FileText, Layers, Loader2, Trash2, UploadCloud, X } from "lucide-react";
-import { pastedTextSchema, type AiGenerationOutput } from "@/src/lib/schemas";
+import { generationLanguageLabels, generationPreferencesSchema, pastedTextSchema, type AiGenerationOutput, type GenerationPreferences } from "@/src/lib/schemas";
 import { validateUploadFiles } from "@/src/lib/studyLogic";
 
 interface GenerateModalProps {
   open: boolean;
+  preferences: GenerationPreferences;
   onClose: () => void;
   onSaved: (setId: string) => void;
 }
 
 type InputTab = "paste" | "upload" | "gdrive" | "record";
 
-export function GenerateModal({ open, onClose, onSaved }: GenerateModalProps) {
+export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateModalProps) {
   const [tab, setTab] = useState<InputTab>("upload");
   const [pastedText, setPastedText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [generationChoices, setGenerationChoices] = useState<GenerationPreferences | null>(null);
+  const generationLanguage = generationChoices?.generationLanguage ?? preferences.generationLanguage;
+  const generationDifficulty = generationChoices?.generationDifficulty ?? preferences.generationDifficulty;
 
   // Job polling state
   const [jobId, setJobId] = useState<string | null>(null);
@@ -28,6 +32,17 @@ export function GenerateModal({ open, onClose, onSaved }: GenerateModalProps) {
   const [saving, setSaving] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setGenerationChoices(null);
+      return;
+    }
+    setGenerationChoices((current) => current ?? {
+      generationLanguage: preferences.generationLanguage,
+      generationDifficulty: preferences.generationDifficulty,
+    });
+  }, [open, preferences.generationLanguage, preferences.generationDifficulty]);
 
   useEffect(() => {
     if (!open) return;
@@ -119,17 +134,18 @@ export function GenerateModal({ open, onClose, onSaved }: GenerateModalProps) {
 
     try {
       let res: Response;
+      const endpoint = `/api/generate?${new URLSearchParams({ generationLanguage, generationDifficulty })}`;
       if (tab === "upload") {
         const formData = new FormData();
         for (const f of files) {
           formData.append("files", f);
         }
-        res = await fetch("/api/generate", {
+        res = await fetch(endpoint, {
           method: "POST",
           body: formData,
         });
       } else {
-        res = await fetch("/api/generate", {
+        res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: pastedText }),
@@ -400,6 +416,33 @@ export function GenerateModal({ open, onClose, onSaved }: GenerateModalProps) {
                 </button>
               </div>
 
+              {(tab === "paste" || tab === "upload") && (
+                <fieldset className="grid gap-3 sm:grid-cols-2">
+                  <legend className="mb-2 text-sm font-semibold">Generation options</legend>
+                  <label className="block text-sm font-medium">Output language
+                    <select value={generationLanguage}
+                      className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#141926]"
+                      onChange={(event) => {
+                        const language = generationPreferencesSchema.shape.generationLanguage.safeParse(event.target.value);
+                        if (language.success) setGenerationChoices({ generationLanguage: language.data, generationDifficulty });
+                      }}>
+                      {Object.entries(generationLanguageLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-sm font-medium">Difficulty
+                    <select value={generationDifficulty}
+                      className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#141926]"
+                      onChange={(event) => {
+                        const difficulty = generationPreferencesSchema.shape.generationDifficulty.safeParse(event.target.value);
+                        if (difficulty.success) setGenerationChoices({ generationLanguage, generationDifficulty: difficulty.data });
+                      }}>
+                      <option value="easy">Easy</option>
+                      <option value="medium">Medium</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                  </label>
+                </fieldset>
+              )}
               {tab === "paste" ? (
                 <div>
                   <label htmlFor="paste-notes-area" className="sr-only">

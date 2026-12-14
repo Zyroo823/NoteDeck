@@ -28,8 +28,10 @@ export function rewardAssessment(transactions: PointTransactionRecord[], attempt
   const mock = source === "mock-test";
   const kind = source === "match" ? "match_reward" : mock ? "mock_test_reward" : "test_reward";
   const { completion, accuracy, perfect } = assessmentPointRewards[mock ? "mock" : "test"];
-  const reward = source === "match" ? attempt.score * POINTS_PER_MATCH_PAIR : completion + Math.floor(attempt.score * accuracy / attempt.total)
+  const fullReward = source === "match" ? attempt.score * POINTS_PER_MATCH_PAIR : completion + Math.floor(attempt.score * accuracy / attempt.total)
     + (attempt.score === attempt.total ? perfect : 0);
+  const bankSize = attempt.evidence?.issued.bankSize;
+  const reward = bankSize && bankSize > attempt.total ? Math.floor(fullReward * attempt.total / bankSize) : fullReward;
   return creditStudyReward(transactions, {
     id: rewardId, userId: attempt.userId, sourceId: attempt.id, kind,
     setId: attempt.setId, createdAt: attempt.createdAt,

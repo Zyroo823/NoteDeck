@@ -34,6 +34,7 @@ function getInitialAppearance(): AccountSettings {
   try {
     const theme = window.localStorage.getItem("notedeck-theme");
     return {
+      ...defaultAccountSettings,
       theme: theme === "light" || theme === "system" ? theme : "dark",
       textSize: window.localStorage.getItem("notedeck-text-size") === "large" ? "large" : "normal",
       reduceMotion: window.localStorage.getItem("notedeck-reduce-motion") === "true",
@@ -87,6 +88,7 @@ export default function App() {
   const accountSettings = useAccountSettings(userId);
   const savedAppearance = accountSettings.state.settings;
   const appearance = savedAppearance ?? browserAppearance;
+  const studyPreferences = savedAppearance ?? (accountSettings.state.status !== "loading" ? defaultAccountSettings : undefined);
   const prefersLight = useDevicePreference("(prefers-color-scheme: light)");
   const prefersReducedMotion = useDevicePreference("(prefers-reduced-motion: reduce)");
   const theme = appearance.theme === "light" || (appearance.theme === "system" && prefersLight) ? "light" : "dark";
@@ -308,6 +310,7 @@ export default function App() {
 
     if (pathname === mockTestPath || legacyMockSetId) {
       return <ActivityPage setId={legacyMockSetId ?? parsedUrl.searchParams.get("setId")}
+        preferences={studyPreferences}
         onNavigate={navigate} onAttemptSaved={() => void notifications.update()} />;
     }
 
@@ -362,6 +365,7 @@ export default function App() {
         <StudySetView
           key={setMatch[1]}
           setId={setMatch[1]}
+          preferences={studyPreferences}
           matchButtonRef={button => {
             if (button && matchReturnSet.current === setMatch[1]) {
               matchReturnSet.current = null;
@@ -436,7 +440,8 @@ export default function App() {
       </AppShell>
 
       <GenerateModal
-        open={generateOpen}
+        open={generateOpen && Boolean(studyPreferences)}
+        preferences={studyPreferences ?? defaultAccountSettings}
         onClose={() => setGenerateOpen(false)}
         onSaved={(newSetId) => {
           setGenerateOpen(false);

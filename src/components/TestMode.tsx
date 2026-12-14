@@ -3,6 +3,7 @@ import { assessmentStyles, FocusedMockTestView, ScrollableTestView } from "./Ass
 import { MatchBoard } from "./MatchBoard";
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import type { AssessmentMode, AttemptView } from "@/src/types/assessment";
+import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
 
 const { panel, muted, primary } = assessmentStyles;
 
@@ -38,8 +39,24 @@ function rememberedAttempt(setId: string, mode: AssessmentMode, attemptId?: stri
   }
 }
 
-export function AssessmentSession({ setId, title, active, mode, hasMockTest = false, onAttemptSaved }: {
+function QuizClock({ startedAt }: { startedAt: string }) {
+  const secondsSinceStart = () => Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
+  const [elapsed, setElapsed] = useState(secondsSinceStart);
+  useEffect(() => {
+    const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+  return <span role="timer" aria-label="Quiz elapsed time" aria-live="off" className="font-mono-nums">
+    {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
+  </span>;
+}
+
+export function AssessmentSession({ setId, title, active, mode, hasMockTest = false,
+  preferences = defaultAccountSettings, onAttemptSaved }: {
   setId: string; title: string; active: boolean; mode: AssessmentMode; hasMockTest?: boolean; onAttemptSaved: () => void;
+  preferences?: Pick<AccountSettings, "quizQuestionCount" | "quizTimer">;
 }) {
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -49,6 +66,10 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
   const [createdMock, setCreatedMock] = useState(false);
   const [generatingMock, setGeneratingMock] = useState(false);
   const [generationError, setGenerationError] = useState("");
+  const [questionCount, setQuestionCount] = useState(preferences.quizQuestionCount);
+  const [showTimer, setShowTimer] = useState(preferences.quizTimer);
+  const [showSetup, setShowSetup] = useState(() => mode !== "match" && !rememberedAttempt(setId, mode));
+  const [startingRetake, setStartingRetake] = useState(false);
   const initializing = useRef(false);
   const inFlight = useRef(false);
   const focusNext = useRef(false);
@@ -63,13 +84,14 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
     inFlight.current = true;
     setRecovery(null);
     setPending("loading");
+    const options = { setId, mode, ...(mode === "match" ? {} : { questionCount }) };
     try {
       const previousId = startFresh ? null : rememberedAttempt(setId, mode);
       let view = previousId
         ? await requestAttempt(`/api/assessments/${encodeURIComponent(previousId)}`)
-        : await requestAttempt("/api/assessments", { setId, mode });
+        : await requestAttempt("/api/assessments", options);
       if (previousId && (view.setId !== setId || view.source !== (mode === "match" ? "match" : mode === "mock" ? "mock-test" : "generated-test"))) {
-        view = await requestAttempt("/api/assessments", { setId, mode });
+        view = await requestAttempt("/api/assessments", options);
       }
       rememberedAttempt(setId, mode, view.id);
       setAnswers({});
@@ -88,14 +110,14 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
       inFlight.current = false;
       setPending(null);
     }
-  }, [setId, mode]);
+  }, [setId, mode, questionCount]);
 
   useEffect(() => {
-    if (active && !needsGeneration && !initializing.current) {
+    if (active && !showSetup && !needsGeneration && !initializing.current) {
       initializing.current = true;
       void load(false, createdMock);
     }
-  }, [active, createdMock, needsGeneration, load]);
+  }, [active, createdMock, needsGeneration, showSetup, load]);
 
   useEffect(() => {
     if (active && !pending && !generatingMock && focusNext.current && stateHeading.current) {
@@ -181,6 +203,35 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
     </section>;
   }
 
+  if (showSetup) {
+    return <section className={panel} aria-label={`${activity} options`}>
+      <h2 className="font-semibold">{activity} options</h2>
+      <p className={`mt-1 text-sm ${muted}`}>
+        The quiz uses up to your chosen number of questions. Short quizzes earn proportionally fewer Study Points.
+        An unfinished quiz resumes with its original questions.
+      </p>
+      <form className="mt-3 max-w-xs space-y-2" onSubmit={(event) => {
+        event.preventDefault();
+        initializing.current = true;
+        setShowSetup(false);
+        void load(startingRetake, true);
+      }}>
+        <label className="block text-sm font-medium">
+          Questions
+          <select value={questionCount} onChange={(event) => setQuestionCount(Number(event.target.value))}
+            className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#0B0E17]">
+            {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
+          </select>
+        </label>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={showTimer} onChange={(event) => setShowTimer(event.target.checked)} className="size-5 accent-indigo-600" />
+          Show elapsed time
+        </label>
+        <button className={primary} type="submit">Start {activity}</button>
+      </form>
+    </section>;
+  }
+
   if (pending || (!attempt && !recovery)) {
     const label = pending === "submitting" ? "Submitting answers…" : pending === "verifying" ? "Waiting for your verified result…" : `Loading ${activity}…`;
     return <div role="status" className={`${panel} flex min-h-36 items-center justify-center gap-3 text-sm ${muted}`}>
@@ -217,7 +268,13 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
             {result.pointsEarned > 0 ? `+${result.pointsEarned} Study Points` : "No additional Study Points"}
           </p>
         </div>
-        <button className={primary} type="button" onClick={() => { void load(true, true); }}>
+        <button className={primary} type="button" onClick={() => {
+          if (match) void load(true, true);
+          else {
+            setStartingRetake(true);
+            setShowSetup(true);
+          }
+        }}>
           <RotateCcw aria-hidden="true" className="size-4" />{match ? "Play again" : mock ? "Retake Mock Test" : "Retake test"}
         </button>
       </div>
@@ -255,7 +312,14 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
     questions, answers, headingRef: stateHeading, onSubmit: submit,
     onSelect: (questionId: string, choiceId: string) => setAnswers(previous => ({ ...previous, [questionId]: choiceId })),
   };
-  return mock
-    ? <FocusedMockTestView {...viewProps} />
-    : <ScrollableTestView {...viewProps} title={title} missing={missing} />;
+  return <>
+    <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+      <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={showTimer} onChange={(event) => setShowTimer(event.target.checked)} className="size-5 accent-indigo-600" />
+        Show elapsed time
+      </label>
+      {active && showTimer && <QuizClock key={attempt.id} startedAt={attempt.startedAt} />}
+    </div>
+    {mock ? <FocusedMockTestView {...viewProps} /> : <ScrollableTestView {...viewProps} title={title} missing={missing} />}
+  </>;
 }

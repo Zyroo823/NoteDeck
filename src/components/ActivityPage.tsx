@@ -3,19 +3,22 @@ import { PracticeTestView } from "@/src/components/PracticeTestView";
 import { AssessmentSession } from "@/src/components/TestMode";
 import { mockTestPath } from "@/src/lib/assessmentRoutes";
 import type { StudySetDetail } from "@/src/types/api";
+import type { AccountSettings } from "@/src/lib/schemas";
 
-export function ActivityPage({ setId, onNavigate, onAttemptSaved }: {
+export function ActivityPage({ setId, onNavigate, onAttemptSaved, preferences }: {
   setId: string | null;
+  preferences?: AccountSettings;
   onNavigate: (path: string) => void;
   onAttemptSaved: () => void;
 }) {
   return setId
-    ? <ActivityAttempt key={setId} setId={setId} onNavigate={onNavigate} onAttemptSaved={onAttemptSaved} />
+    ? <ActivityAttempt key={setId} setId={setId} onNavigate={onNavigate} onAttemptSaved={onAttemptSaved} preferences={preferences} />
     : <PracticeTestView mode="mock" onNavigate={onNavigate} />;
 }
 
-function ActivityAttempt({ setId, onNavigate, onAttemptSaved }: {
+function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
   setId: string;
+  preferences?: AccountSettings;
   onNavigate: (path: string) => void;
   onAttemptSaved: () => void;
 }) {
@@ -58,9 +61,9 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved }: {
         <button type="button" onClick={() => { setError(""); setRetry(count => count + 1); }}
           className="min-h-11 font-semibold text-indigo-700 hover:underline dark:text-indigo-300">Try again</button>
       </div>
-    ) : set ? (
+    ) : set && preferences ? (
       <AssessmentSession setId={set.id} title={set.title} active mode="mock" hasMockTest={set.hasMockTest}
-        onAttemptSaved={onAttemptSaved} />
+        preferences={preferences} onAttemptSaved={onAttemptSaved} />
     ) : (
       <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading study set…</p>
     )}

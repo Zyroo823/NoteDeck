@@ -23,6 +23,7 @@ import {
   accountDeletionSchema,
   folderItemInputSchema,
   folderNameSchema,
+  generationPreferencesSchema,
   loginSchema,
   markNotificationsReadSchema,
   pastedTextSchema,
@@ -37,6 +38,8 @@ import {
   studyGroupNameSchema,
   studySetInputSchema,
   updateGuideSchema,
+  defaultAccountSettings,
+  type GenerationPreferences,
 } from "./src/lib/schemas";
 import { cleanPlainText, validateUploadFiles } from "./src/lib/studyLogic";
 import {
@@ -119,6 +122,7 @@ const upload = multer({
 interface AuthedRequest extends Request {
   userId?: string;
   db?: DatabaseState;
+  generationPreferences?: GenerationPreferences;
 }
 
 function setSessionCookie(res: Response, user: UserRecord, secure = process.env.NODE_ENV === "production"): void {
@@ -1467,6 +1471,15 @@ export function createApiApp() {
     requireAuth,
     rateLimit("generate", 6, "Too many generation requests. Wait a minute and try again.", (req: AuthedRequest) => req.userId!),
     (req: AuthedRequest, res: Response, next: NextFunction) => {
+      const options = generationPreferencesSchema.partial().safeParse(req.query);
+      if (!options.success) {
+        res.status(400).json({ error: "Choose a supported output language and generation difficulty." });
+        return;
+      }
+      req.generationPreferences = {
+        generationLanguage: options.data.generationLanguage ?? defaultAccountSettings.generationLanguage,
+        generationDifficulty: options.data.generationDifficulty ?? defaultAccountSettings.generationDifficulty,
+      };
       const contentType = req.headers["content-type"] ?? "";
       if (contentType.includes("multipart/form-data")) {
         uploadRateLimit(req, res, () => upload.array("files", 2)(req, res, (err: unknown) => {
@@ -1568,7 +1581,7 @@ export function createApiApp() {
       void (async () => {
         try {
           const studySource = await captureStudySource(sourcePayload);
-          const result = await generateStudyMaterials(sourcePayload, async (stepMessage) => {
+          const result = await generateStudyMaterials(sourcePayload, req.generationPreferences!, async (stepMessage) => {
             if (!await updateGenerationJob(userId, jobId, { stepMessage })) throw new Error("Generation was cancelled.");
           });
           await updateGenerationJob(userId, jobId, {

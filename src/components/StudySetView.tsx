@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Check, ClipboardCheck, Ellipsis, FileText, Gamepad2, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
-import { cardInputSchema } from "@/src/lib/schemas";
+import { cardInputSchema, type AccountSettings } from "@/src/lib/schemas";
 import { FlashcardViewer } from "@/src/components/FlashcardViewer";
 import { StudyChat } from "@/src/components/StudyChat";
 import { AssessmentSession } from "@/src/components/TestMode";
@@ -12,6 +12,7 @@ interface StudySetViewProps {
   matchButtonRef?: (button: HTMLButtonElement | null) => void;
   setId: string;
   mode: "flashcards" | "test" | "chat";
+  preferences?: AccountSettings;
   onNavigate: (path: string) => void;
 }
 
@@ -21,7 +22,7 @@ const studyModes = [
   { id: "chat", label: "Ask AI" },
 ] as const;
 
-export function StudySetView({ setId, mode, onNavigate, matchButtonRef }: StudySetViewProps) {
+export function StudySetView({ setId, mode, onNavigate, matchButtonRef, preferences }: StudySetViewProps) {
   const [detail, setDetail] = useState<StudySetDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -353,16 +354,18 @@ export function StudySetView({ setId, mode, onNavigate, matchButtonRef }: StudyS
       </div>
 
       <div id="study-panel-flashcards" role="tabpanel" aria-labelledby="study-tab-flashcards" hidden={mode !== "flashcards"}>
-        {mode === "flashcards" && <FlashcardViewer cards={detail.cards} />}
+        {mode === "flashcards" && (preferences ? <FlashcardViewer cards={detail.cards} preferences={preferences} /> :
+          <p role="status">Loading study preferences…</p>)}
       </div>
       <div id="study-panel-test" role="tabpanel" aria-labelledby="study-tab-test" hidden={mode !== "test"}>
         {detail.set.hasGeneratedTest ? (
-          <AssessmentSession setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
-            onAttemptSaved={() => { void loadSet(true); }} />
+          preferences ? <AssessmentSession setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
+            preferences={preferences} onAttemptSaved={() => { void loadSet(true); }} /> :
+            <p role="status">Loading study preferences…</p>
         ) : (
           <section aria-label="Test unavailable" className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
             <h2 className="font-semibold">No Test saved with this set</h2>
-            <p className="mt-2 max-w-prose text-sm text-slate-600 dark:text-slate-400">Choose “Generate with AI” and save the study material to create a new set with an easy-to-medium Test.</p>
+            <p className="mt-2 max-w-prose text-sm text-slate-600 dark:text-slate-400">Choose “Generate with AI” and save the study material to create a new set with a Test.</p>
           </section>
         )}
       </div>
