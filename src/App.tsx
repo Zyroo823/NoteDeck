@@ -22,19 +22,37 @@ import { NotificationsView } from "@/src/components/NotificationsView";
 import { StudyGroupsView, StudyGroupView } from "@/src/components/StudyGroupsView";
 import { useNotifications } from "@/src/lib/useNotifications";
 import { useAccountSettings } from "@/src/lib/useAccountSettings";
+import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
 import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
 
 const GamesView = lazy(() => import("./components/GamesView"));
 const SprintStage = lazy(() => import("./components/sprint/SprintStage"));
 
-function getInitialTheme(): "dark" | "light" {
-  if (typeof window === "undefined") return "dark";
+function getInitialAppearance(): AccountSettings {
+  if (typeof window === "undefined") return defaultAccountSettings;
   try {
-    return window.localStorage.getItem("notedeck-theme") === "light" ? "light" : "dark";
+    const theme = window.localStorage.getItem("notedeck-theme");
+    return {
+      theme: theme === "light" || theme === "system" ? theme : "dark",
+      textSize: window.localStorage.getItem("notedeck-text-size") === "large" ? "large" : "normal",
+      reduceMotion: window.localStorage.getItem("notedeck-reduce-motion") === "true",
+    };
   } catch {
-    return "dark";
+    return defaultAccountSettings;
   }
+}
+
+function useDevicePreference(query: string) {
+  const [matches, setMatches] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const sync = () => setMatches(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, [query]);
+  return matches;
 }
 
 function readCurrentUrlPath(): string {
@@ -54,7 +72,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<"login" | "signup">(() =>
     readCurrentUrlPath().startsWith("/signup") ? "signup" : "login"
   );
-  const [browserTheme, setBrowserTheme] = useState<"dark" | "light">(getInitialTheme);
+  const [browserAppearance, setBrowserAppearance] = useState(getInitialAppearance);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [folderList, setFolderList] = useState<{
     userId: string;
@@ -67,8 +85,13 @@ export default function App() {
   const guardHistory = useRef<((event: PopStateEvent) => boolean) | null>(null);
   const userId = user?.id;
   const accountSettings = useAccountSettings(userId);
-  const accountTheme = accountSettings.state.settings?.theme;
-  const theme = accountTheme ? (accountTheme === "light" ? "light" : "dark") : browserTheme;
+  const savedAppearance = accountSettings.state.settings;
+  const appearance = savedAppearance ?? browserAppearance;
+  const prefersLight = useDevicePreference("(prefers-color-scheme: light)");
+  const prefersReducedMotion = useDevicePreference("(prefers-reduced-motion: reduce)");
+  const theme = appearance.theme === "light" || (appearance.theme === "system" && prefersLight) ? "light" : "dark";
+  const textSize = appearance.textSize;
+  const reduceMotion = appearance.reduceMotion || prefersReducedMotion;
   const notifications = useNotifications(userId, currentPath);
 
   const navigate = useCallback((nextPath: string) => {
@@ -95,17 +118,22 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-  }, [theme]);
+    const root = document.documentElement;
+    root.classList.toggle("dark", theme === "dark");
+    root.dataset.textSize = textSize;
+    root.dataset.reduceMotion = String(reduceMotion);
+  }, [theme, textSize, reduceMotion]);
 
   useEffect(() => {
-    if (userId && (!accountTheme || accountSettings.state.status === "saving")) return;
+    if (userId && (!savedAppearance || accountSettings.state.status === "saving")) return;
     try {
-      window.localStorage.setItem("notedeck-theme", theme);
+      window.localStorage.setItem("notedeck-theme", appearance.theme);
+      window.localStorage.setItem("notedeck-text-size", appearance.textSize);
+      window.localStorage.setItem("notedeck-reduce-motion", String(appearance.reduceMotion));
     } catch {
       // Theme switching still works when the browser blocks persistent storage.
     }
-  }, [theme, userId, accountTheme, accountSettings.state.status]);
+  }, [appearance, userId, savedAppearance, accountSettings.state.status]);
 
   useEffect(() => {
     let active = true;
@@ -152,7 +180,7 @@ export default function App() {
   function toggleTheme() {
     const nextTheme = theme === "dark" ? "light" : "dark";
     if (userId) accountSettings.update({ theme: nextTheme });
-    else setBrowserTheme(nextTheme);
+    else setBrowserAppearance((current) => ({ ...current, theme: nextTheme }));
   }
 
   async function handleLogout() {
@@ -359,8 +387,9 @@ export default function App() {
         <SettingsView
           user={user!}
           theme={theme}
-          onToggleTheme={toggleTheme}
-          themeAvailable={Boolean(accountTheme)}
+          appearance={appearance}
+          onUpdateAppearance={accountSettings.update}
+          appearanceAvailable={Boolean(savedAppearance)}
           themeSaveStatus={accountSettings.state.status}
           themeSaveError={accountSettings.state.error}
           onRetryTheme={accountSettings.reload}

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Moon, Sun } from "lucide-react";
-import { settingsProfileUpdateSchema, setPasswordSchema } from "@/src/lib/schemas";
+import { accountSettingsSchema, settingsProfileUpdateSchema, setPasswordSchema, type AccountSettings } from "@/src/lib/schemas";
 import type { AuthUser } from "@/src/types/api";
 
 type SettingsError = string | { code: string; message: string };
@@ -45,8 +44,9 @@ function PasswordField({ id, name, label, autoComplete, minLength, value, onChan
 interface SettingsViewProps {
   user: AuthUser;
   theme: "dark" | "light";
-  onToggleTheme: () => void;
-  themeAvailable: boolean;
+  appearance: AccountSettings;
+  onUpdateAppearance: (patch: Partial<AccountSettings>) => void;
+  appearanceAvailable: boolean;
   themeSaveStatus: "loading" | "ready" | "saving" | "saved" | "error";
   themeSaveError?: string;
   onRetryTheme: () => void;
@@ -57,8 +57,9 @@ interface SettingsViewProps {
 export function SettingsView({
   user,
   theme,
-  onToggleTheme,
-  themeAvailable,
+  appearance,
+  onUpdateAppearance,
+  appearanceAvailable,
   themeSaveStatus,
   themeSaveError,
   onRetryTheme,
@@ -424,30 +425,56 @@ export function SettingsView({
         </section>
       )}
 
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
-        <div>
-          <h2 className="text-base font-bold">Appearance</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Active theme: {theme === "dark" ? "Dark mode" : "Light mode"}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          disabled={!themeAvailable}
-          className={`${outlineButton} gap-2 hover:bg-slate-100 dark:hover:bg-[#1C2336]`}
-        >
-          {theme === "dark" ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
-          Switch to {theme === "dark" ? "light" : "dark"} mode
-        </button>
-        <div className="w-full">
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+        <h2 className="text-base font-bold">Appearance</h2>
+        <fieldset disabled={!appearanceAvailable} className="mt-4 max-w-lg space-y-4">
+          <legend className="sr-only">Appearance preferences</legend>
+          <div>
+            <label htmlFor="settings-theme" className="mb-1.5 block text-sm font-medium">Theme</label>
+            <select id="settings-theme" className={fieldClass} value={appearance.theme} aria-describedby="settings-active-theme"
+              onChange={(event) => {
+                const theme = accountSettingsSchema.shape.theme.safeParse(event.target.value);
+                if (theme.success) onUpdateAppearance({ theme: theme.data });
+              }}>
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+            <p id="settings-active-theme" className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
+              {appearance.theme === "system" ? `Following this device · ${theme === "dark" ? "Dark" : "Light"} mode` :
+                `Active theme: ${theme === "dark" ? "Dark" : "Light"} mode`}
+            </p>
+          </div>
+          <div>
+            <label className="flex min-h-11 w-fit items-center gap-3 text-sm font-medium">
+              <input type="checkbox" className="size-5 shrink-0 accent-indigo-600" checked={appearance.reduceMotion}
+                aria-describedby="settings-motion-note"
+                onChange={(event) => onUpdateAppearance({ reduceMotion: event.target.checked })} />
+              <span>Reduce motion</span>
+            </label>
+            <p id="settings-motion-note" className="text-sm text-slate-600 dark:text-slate-300">
+              Minimize interface animations. Your device’s reduced motion preference still applies.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="settings-text-size" className="mb-1.5 block text-sm font-medium">Text size</label>
+            <select id="settings-text-size" className={fieldClass} value={appearance.textSize}
+              onChange={(event) => {
+                const textSize = accountSettingsSchema.shape.textSize.safeParse(event.target.value);
+                if (textSize.success) onUpdateAppearance({ textSize: textSize.data });
+              }}>
+              <option value="normal">Normal</option>
+              <option value="large">Large</option>
+            </select>
+          </div>
+        </fieldset>
+        <div className="mt-3">
           <p role="status" aria-live="polite" className="text-sm text-slate-600 dark:text-slate-300">
             {themeSaveStatus === "loading" ? "Loading appearance preferences…" :
               themeSaveStatus === "saving" ? "Saving…" : themeSaveStatus === "saved" ? "Saved" : ""}
           </p>
           {themeSaveError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{themeSaveError}</p>}
-          {themeSaveStatus === "error" && !themeAvailable && (
+          {themeSaveStatus === "error" && !appearanceAvailable && (
             <button type="button" onClick={onRetryTheme} className={`${outlineButton} mt-2`}>Retry loading preferences</button>
           )}
         </div>

@@ -40,6 +40,22 @@
   }
 }
 
+html[data-text-size="large"] {
+  font-size: 112.5%;
+}
+
+html[data-reduce-motion="true"],
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
+  scroll-behavior: auto !important;
+}
+
 .quiz-progress {
   --quiz-track: var(--color-slate-200);
   --quiz-fill: #494bd2;
