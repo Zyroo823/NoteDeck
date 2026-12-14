@@ -5,12 +5,19 @@ import { cleanPlainText } from "../src/lib/studyLogic";
 import { TERMS_VERSION } from "../src/lib/legal";
 import { readDb, verifySessionToken, writeDb, type DatabaseState, type UserRecord } from "./store";
 import { rateLimit } from "./rate-limit";
-import { DELETION_COOKIE, DELETION_PROOF_MS, SESSION_COOKIE, hashSession, route } from "./security";
+import { DELETION_COOKIE, PASSWORD_PROOF_COOKIE, SESSION_COOKIE, hashSession, issueAccountProof, logSettingsEvent, route } from "./security";
 
 const AUTH_PATH = "/api/auth/google";
 const CALLBACK_PATH = `${AUTH_PATH}/callback`;
 const OAUTH_COOKIE = "notedeck_google_login";
 const FLOW_DURATION_MS = 10 * 60 * 1000;
+type GoogleIntent = "login" | "signup" | "delete" | "set-password";
+
+function confirmationFor(intent: unknown) {
+  if (intent === "delete") return { cookie: DELETION_COOKIE, query: "confirmGoogle" };
+  if (intent === "set-password") return { cookie: PASSWORD_PROOF_COOKIE, query: "passwordGoogle" };
+  return null;
+}
 
 export function bootstrapVerifiedAdmin(db: DatabaseState, user: UserRecord, verifiedEmail: string, configuredEmail: string | undefined): boolean {
   const targetEmail = configuredEmail?.trim().toLowerCase();
@@ -63,17 +70,17 @@ export function registerGoogleAuth(
     path: AUTH_PATH,
   };
 
-  function startGoogleFlow(res: Response, intent: "login" | "signup" | "delete", deletion?: { userId: string; sessionHash: string }): string | null {
+  function startGoogleFlow(res: Response, intent: GoogleIntent, account?: { userId: string; sessionHash: string }): string | null {
     if (!config) return null;
 
     const state = crypto.randomBytes(32).toString("base64url");
     const nonce = crypto.randomBytes(32).toString("base64url");
     const verifier = crypto.randomBytes(32).toString("base64url");
     const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
-    const termsAcceptedAt = intent !== "delete" ? new Date().toISOString() : undefined;
+    const termsAcceptedAt = account ? undefined : new Date().toISOString();
     res.cookie(
       OAUTH_COOKIE,
-      { state, nonce, verifier, intent, termsAcceptedAt, deletion, expiresAt: Date.now() + FLOW_DURATION_MS },
+      { state, nonce, verifier, intent, termsAcceptedAt, account, expiresAt: Date.now() + FLOW_DURATION_MS },
       { ...cookieOptions, signed: true, maxAge: FLOW_DURATION_MS }
     );
     return config.client.generateAuthUrl({
@@ -95,25 +102,32 @@ export function registerGoogleAuth(
 
   app.post(AUTH_PATH, rateLimit("google-start", 10, "Too many Gmail sign-in attempts. Try again shortly."), route(async (req, res) => {
     res.set("Cache-Control", "no-store");
-    const intent = req.body?.intent === "signup" ? "signup" : req.body?.intent === "delete" ? "delete" : "login";
+    const requestedIntent = req.body?.intent;
+    const intent: GoogleIntent = requestedIntent === "signup" || requestedIntent === "delete" || requestedIntent === "set-password"
+      ? requestedIntent : "login";
     if (!config) {
       res.status(503).json({ error: "Gmail sign-in is not set up yet." });
       return;
     }
 
-    let deletion: { userId: string; sessionHash: string } | undefined;
-    if (intent === "delete") {
+    let account: { userId: string; sessionHash: string } | undefined;
+    if (confirmationFor(intent)) {
       const token = req.cookies?.[SESSION_COOKIE];
       const db = await readDb();
       const userId = verifySessionToken(token, db);
-      const linked = userId && db.users.find((user) => user.id === userId)?.googleSubject;
-      if (typeof token !== "string" || !userId || !linked) {
+      const user = db.users.find((record) => record.id === userId);
+      if (typeof token !== "string" || !user?.googleSubject) {
+        if (user) logSettingsEvent("google_confirmation_failed", user.id);
         res.status(403).json({ error: "Sign in to an account with Google linked first." });
         return;
       }
-      deletion = { userId, sessionHash: hashSession(token) };
+      if (intent === "set-password" && user.passwordHash) {
+        res.status(409).json({ error: "A NoteDeck password is already set." });
+        return;
+      }
+      account = { userId: user.id, sessionHash: hashSession(token) };
     }
-    const authorizationUrl = startGoogleFlow(res, intent, deletion);
+    const authorizationUrl = startGoogleFlow(res, intent, account);
     if (!authorizationUrl) {
       res.status(503).json({ error: "Gmail sign-in is not available." });
       return;
@@ -124,23 +138,29 @@ export function registerGoogleAuth(
   app.get(CALLBACK_PATH, rateLimit("google-callback", 25, "Too many Gmail sign-in attempts. Try again shortly."), async (req, res) => {
     res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
     const flow = req.signedCookies[OAUTH_COOKIE];
+    const confirmation = confirmationFor(flow?.intent);
+    const failureLocation = (reason: string) => {
+      if (!confirmation) return `/login?google=${reason}`;
+      if (typeof flow.account?.userId === "string") logSettingsEvent("google_confirmation_failed", flow.account.userId);
+      return `/settings?${confirmation.query}=failed`;
+    };
     res.clearCookie(OAUTH_COOKIE, cookieOptions);
     let callbackPhase = "token exchange";
 
     if (!config || !flow || typeof flow.state !== "string" || flow.state !== req.query.state ||
         typeof flow.expiresAt !== "number" || Date.now() >= flow.expiresAt ||
         typeof flow.verifier !== "string" || typeof flow.nonce !== "string" ||
-        (flow.intent !== "login" && flow.intent !== "signup" && flow.intent !== "delete") ||
-        (flow.intent !== "delete" && typeof flow.termsAcceptedAt !== "string")) {
-      res.redirect(flow?.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=expired");
+        (!confirmation && (typeof flow.termsAcceptedAt !== "string" ||
+          (flow.intent !== "login" && flow.intent !== "signup")))) {
+      res.redirect(failureLocation("expired"));
       return;
     }
     if (req.query.error === "access_denied") {
-      res.redirect(flow.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=cancelled");
+      res.redirect(failureLocation("cancelled"));
       return;
     }
     if (typeof req.query.code !== "string" || !req.query.code) {
-      res.redirect(flow.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=failed");
+      res.redirect(failureLocation("failed"));
       return;
     }
 
@@ -150,7 +170,7 @@ export function registerGoogleAuth(
         codeVerifier: flow.verifier,
       });
       if (!tokens.id_token) {
-        res.redirect(flow.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=failed");
+        res.redirect(failureLocation("failed"));
         return;
       }
       callbackPhase = "identity verification";
@@ -160,31 +180,30 @@ export function registerGoogleAuth(
       });
       const identity = ticket.getPayload() as (TokenPayload & { nonce?: string }) | undefined;
       if (!identity?.sub || identity.nonce !== flow.nonce) {
-        res.redirect(flow.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=failed");
+        res.redirect(failureLocation("failed"));
         return;
       }
 
       const email = identity.email?.toLowerCase();
       if (!identity.email_verified || !email || !/@(?:gmail|googlemail)\.com$/.test(email)) {
-        res.redirect(flow.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=gmail-required");
+        res.redirect(failureLocation("gmail-required"));
         return;
       }
 
       callbackPhase = "account lookup";
       const db = await readDb();
-      if (flow.intent === "delete") {
+      if (confirmation) {
         const token = req.cookies?.[SESSION_COOKIE];
         const userId = verifySessionToken(token, db);
         const user = db.users.find((record) => record.id === userId);
-        if (!user || user.id !== flow.deletion?.userId || typeof token !== "string" ||
-            hashSession(token) !== flow.deletion?.sessionHash || user.googleSubject !== identity.sub) {
-          res.redirect("/settings?confirmGoogle=failed");
+        if (!user || user.id !== flow.account?.userId || typeof token !== "string" ||
+            hashSession(token) !== flow.account?.sessionHash || user.googleSubject !== identity.sub ||
+            (flow.intent === "set-password" && user.passwordHash)) {
+          res.redirect(failureLocation("failed"));
           return;
         }
-        res.cookie(DELETION_COOKIE, {
-          userId: user.id, sessionHash: hashSession(token), expiresAt: Date.now() + DELETION_PROOF_MS,
-        }, { ...cookieOptions, path: "/api/account", signed: true, maxAge: DELETION_PROOF_MS });
-        res.redirect("/settings?confirmGoogle=ready");
+        issueAccountProof(res, confirmation.cookie, user.id, token, config.secure);
+        res.redirect(`/settings?${confirmation.query}=ready`);
         return;
       }
 
@@ -248,7 +267,7 @@ export function registerGoogleAuth(
         ...(errorCode ? { code: errorCode } : {}),
         ...(status ? { status } : {}),
       });
-      res.redirect(flow?.intent === "delete" ? "/settings?confirmGoogle=failed" : "/login?google=failed");
+      res.redirect(failureLocation("failed"));
     }
   });
 }

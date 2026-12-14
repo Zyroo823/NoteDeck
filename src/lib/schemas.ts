@@ -6,12 +6,17 @@ export const matchFinishSchema = z.strictObject({ moves: z.array(z.strictObject(
 // Skip generated validators in the browser so validation works under the production CSP.
 if (typeof window !== "undefined") z.config({ jitless: true });
 
+const newPassword = z.string().min(8, "Password must be at least 8 characters").max(72, "Password is too long");
+
 export const signupSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(60, "Name is too long"),
-  email: z.string().trim().email("Enter a valid email address"),
-  password: z.string().min(8, "Password must be at least 8 characters").max(72, "Password is too long"),
+  email: z.string().trim().email("Enter a valid email address")
+    .refine((email) => !email.toLowerCase().endsWith("@gmai.com"), "Did you mean @gmail.com? Check your email address."),
+  password: newPassword,
   acceptTerms: z.literal(true, "You must agree to the Terms of Service to create an account."),
 });
+
+export const setPasswordSchema = z.object({ password: newPassword });
 
 export const accountDeletionSchema = z.object({
   email: z.string().trim().email("Enter your account email to confirm deletion."),
@@ -25,6 +30,13 @@ export const loginSchema = z.object({
 
 export const profileUpdateSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(60, "Name is too long"),
+});
+
+export const settingsProfileUpdateSchema = z.strictObject({
+  name: z.string()
+    .transform((name) => name.replace(/[\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu, "")
+      .replace(/\s/gu, " ").replace(/\p{Cc}/gu, "").replace(/ +/g, " ").trim())
+    .pipe(z.string().min(2, "Enter at least 2 characters.").max(60, "Enter no more than 60 characters.")),
 });
 
 export const cardInputSchema = z.object({

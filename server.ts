@@ -5,6 +5,9 @@ import express, { type Request, type Response, type NextFunction } from "express
 import cookieParser from "cookie-parser";
 import multer from "multer";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { AssessmentError, describeAssessment, exportAssessments, loadAssessment, startAssessment, submitAssessment } from "./server/assessments";
 import { canPlayMatch } from "./src/lib/matchRound";
@@ -24,6 +27,8 @@ import {
   pastedTextSchema,
   profileUpdateSchema,
   saveGeneratedResultSchema,
+  setPasswordSchema,
+  settingsProfileUpdateSchema,
   signupSchema,
   studyChatInputSchema,
   studyGroupInviteSchema,
@@ -56,7 +61,7 @@ import { getNotificationInbox, markNotificationsRead } from "./server/notificati
 import { assistantRequestSchema } from "./src/chatbot/assistant";
 import { registerGoogleAuth } from "./server/google-auth";
 import { rateLimit } from "./server/rate-limit";
-import { DELETION_COOKIE, SESSION_COOKIE, hasDeletionProof, requireSameOrigin, route, setSecurityHeaders } from "./server/security";
+import { DELETION_COOKIE, GOOGLE_PROOF_MS, PASSWORD_PROOF_COOKIE, SESSION_COOKIE, accountProofTimeLeft, issueAccountProof, logSettingsEvent, requireSameOrigin, route, setSecurityHeaders } from "./server/security";
 import { openStudyData } from "./server/study-data";
 import { MAX_GROUPS_PER_MEMBER, MAX_STUDY_GROUP_MEMBERS, newStudyGroupInviteCode, removeUserFromStudyGroups, studyGroupDetail, studyGroupsForUser, summarizeStudyGroup } from "./server/study-groups";
 import { TERMS_VERSION } from "./src/lib/legal";
@@ -66,6 +71,37 @@ const COOKIE_NAME = SESSION_COOKIE;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const DAILY_CAP = Number(process.env.DAILY_GENERATION_LIMIT ?? 5) || 5;
 const MAX_SAVED_CHAT_TURNS = 100;
+
+const settingsErrorCodes: Record<number, string> = {
+  400: "invalid_request", 401: "unauthenticated", 403: "forbidden", 404: "not_found",
+  409: "conflict", 413: "request_too_large", 429: "rate_limited", 500: "internal_error", 503: "unavailable",
+};
+
+function usesSettingsErrors(req: Request): boolean {
+  const path = req.originalUrl.split("?", 1)[0].replace(/\/$/, "").toLowerCase();
+  return (path === "/api/profile" && req.method === "PATCH") ||
+    (path === "/api/account/password" && req.method === "POST") ||
+    (path === "/api/account/confirmation" && req.method === "GET") ||
+    (path === "/api/account/delete-confirmation" && req.method === "POST") ||
+    (path === "/api/account/export" && req.method === "GET") ||
+    (path === "/api/account" && req.method === "DELETE") ||
+    (path === "/api/auth/google" && req.method === "POST" &&
+      (req.body?.intent === "set-password" || req.body?.intent === "delete" || req.get("X-NoteDeck-Settings") === "1"));
+}
+
+async function* accountExportJson(account: Record<string, unknown>, sections: Record<string, Iterable<unknown>>) {
+  yield JSON.stringify(account).slice(0, -1);
+  for (const [key, rows] of Object.entries(sections)) {
+    yield `,${JSON.stringify(key)}:[`;
+    let count = 0;
+    for (const row of rows) {
+      yield (count ? "," : "") + JSON.stringify(row);
+      if (++count % 128 === 0) await yieldToEventLoop();
+    }
+    yield "]";
+  }
+  yield "}";
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -160,6 +196,18 @@ export function createApiApp() {
   const app = express();
   app.disable("x-powered-by");
   app.use(setSecurityHeaders);
+  app.use((req, res, next) => {
+    const sendJson = res.json.bind(res);
+    res.json = (body: unknown) => {
+      // Keep the existing error contract for non-Settings routes.
+      const error = (body as { error?: unknown } | null)?.error;
+      if (res.statusCode >= 400 && typeof error === "string" && usesSettingsErrors(req)) {
+        return sendJson({ error: { code: settingsErrorCodes[res.statusCode] ?? "request_failed", message: error } });
+      }
+      return sendJson(body);
+    };
+    next();
+  });
   app.use("/api", requireSameOrigin);
   const chatsInProgress = new Set<string>();
   app.use(cookieParser(process.env.SESSION_SECRET));
@@ -292,7 +340,7 @@ export function createApiApp() {
   }));
 
   app.patch("/api/profile", requireAuth, route(async (req: AuthedRequest, res) => {
-    const parsed = profileUpdateSchema.safeParse(req.body);
+    const parsed = settingsProfileUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid name" });
       return;
@@ -303,8 +351,9 @@ export function createApiApp() {
       res.status(404).json({ error: "User not found" });
       return;
     }
-    user.name = cleanPlainText(parsed.data.name);
+    user.name = parsed.data.name;
     await writeDb(db);
+    logSettingsEvent("profile_updated", user.id);
     res.json({ user: publicUser(user) });
   }));
 
@@ -340,7 +389,60 @@ export function createApiApp() {
   app.post("/api/profile/cosmetics/purchase", requireAuth, writeCosmetic(purchaseCosmetic));
   app.patch("/api/profile/cosmetics/equip", requireAuth, writeCosmetic(equipCosmetic));
 
-  app.get("/api/account/export", requireAuth, route(async (req: AuthedRequest, res) => {
+  app.get("/api/account/confirmation", requireAuth, (req: AuthedRequest, res) => {
+    const user = req.db!.users.find((record) => record.id === req.userId)!;
+    res.set("Cache-Control", "no-store").json({
+      passwordSetupMs: user.googleSubject && !user.passwordHash ? accountProofTimeLeft(req, user.id, PASSWORD_PROOF_COOKIE) : 0,
+      deleteMs: accountProofTimeLeft(req, user.id, DELETION_COOKIE),
+    });
+  });
+
+  const limitDeletePassword = rateLimit("verify-delete-password", 5, "Too many password attempts. Wait a minute and try again.", (req: AuthedRequest) => req.userId!);
+  app.post("/api/account/delete-confirmation", requireAuth, limitDeletePassword, route((req: AuthedRequest, res) => {
+    res.set("Cache-Control", "no-store");
+    const user = req.db!.users.find((record) => record.id === req.userId)!;
+    const password: unknown = req.body?.password;
+    if (typeof password !== "string" || !password || password.length > 72) {
+      res.status(400).json({ error: "Enter your current NoteDeck password." });
+      return;
+    }
+    if (!user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+      logSettingsEvent("delete_confirmation_failed", user.id);
+      res.status(403).json({ error: "The password is incorrect." });
+      return;
+    }
+    issueAccountProof(res, DELETION_COOKIE, user.id, req.cookies[SESSION_COOKIE], process.env.NODE_ENV === "production");
+    res.json({ deleteMs: GOOGLE_PROOF_MS });
+  }));
+
+  app.post("/api/account/password", requireAuth, rateLimit("set-password", 10, "Too many attempts. Try again shortly.", (req: AuthedRequest) => req.userId!), route(async (req: AuthedRequest, res) => {
+    res.set("Cache-Control", "no-store");
+    const db = req.db!;
+    const user = db.users.find((record) => record.id === req.userId)!;
+    if (user.passwordHash) {
+      res.status(409).json({ error: "A NoteDeck password is already set." });
+      return;
+    }
+    if (!user.googleSubject || !accountProofTimeLeft(req, user.id, PASSWORD_PROOF_COOKIE)) {
+      logSettingsEvent("password_confirmation_failed", user.id);
+      res.status(403).json({ error: "Confirm your linked Google account before setting a password." });
+      return;
+    }
+    const parsed = setPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Check your new password." });
+      return;
+    }
+    user.passwordHash = hashPassword(parsed.data.password);
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
+    await writeDb(db);
+    logSettingsEvent("password_set", user.id);
+    res.clearCookie(PASSWORD_PROOF_COOKIE, { path: "/api/account" });
+    setSessionCookie(res, user);
+    res.json({ user: publicUser(user) });
+  }));
+
+  app.get("/api/account/export", requireAuth, rateLimit("export-account", 10, "Too many exports. Wait a minute and try again.", (req: AuthedRequest) => req.userId!), route(async (req: AuthedRequest, res) => {
     const db = req.db ?? await readDb();
     const user = db.users.find((record) => record.id === req.userId);
     if (!user) {
@@ -351,6 +453,17 @@ export function createApiApp() {
     const studySets = db.studySets.filter((record) => record.userId === user.id);
     const quizAttempts = db.quizAttempts.filter(record => record.userId === user.id);
     const transactions = (db.pointTransactions ?? []).filter(entry => entry.userId === user.id);
+    const rewardByAttempt = new Map<string, (typeof transactions)[number]>();
+    for (const entry of transactions) {
+      if (entry.kind !== "purchase" && !rewardByAttempt.has(entry.sourceId)) rewardByAttempt.set(entry.sourceId, entry);
+    }
+    function* assessments() {
+      for (const set of studySets) yield* exportAssessments([set], [], []);
+      for (const attempt of quizAttempts) {
+        const reward = rewardByAttempt.get(attempt.id);
+        yield* exportAssessments([], [attempt], reward ? [reward] : []);
+      }
+    }
     const { wallet, equipped, cosmetics } = studyProfile(db, user);
     const setIds = new Set(studySets.map((record) => record.id));
     const exportData = {
@@ -363,20 +476,22 @@ export function createApiApp() {
         termsAcceptedAt: user.termsAcceptedAt,
         createdAt: user.createdAt,
       },
+      wallet,
+      equippedCosmetics: equipped,
+      ownedCosmetics: cosmetics.filter(item => item.owned).map(item => item.id),
+    };
+    const sections = {
       folders: (db.folders ?? []).filter((record) => record.userId === user.id),
       studyGroups: studyGroupsForUser(db, user.id).map(({ id, name, ownerId, createdAt }) => ({ id, name, isOwner: ownerId === user.id, createdAt })),
       studySets: studySets.map(({ pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest, ...set }) => set),
       cards: db.cards.filter((record) => setIds.has(record.setId)),
       studyGuides: db.studyGuides.filter((record) => record.userId === user.id),
       quizAttempts: quizAttempts.map(({ evidence, ...summary }) => summary),
-      assessments: exportAssessments(studySets, quizAttempts, transactions),
+      assessments: assessments(),
       matchRounds: (db.matchRounds ?? []).filter(r => r.userId === user.id)
         .map(({ tiles, signature, userId, ...round }) => round),
       sprintRounds: (db.sprintRounds ?? []).filter(r => r.userId === user.id)
         .map(({ keys, userId, ...round }) => round),
-      wallet,
-      equippedCosmetics: equipped,
-      ownedCosmetics: cosmetics.filter(item => item.owned).map(item => item.id),
       generationJobs: db.generationJobs
         .filter((record) => record.userId === user.id)
         .map(({ id, status, sourceKind, previewResult, studySource, resultSetId, resultGuideId, createdAt, updatedAt, notificationRead }) =>
@@ -386,12 +501,17 @@ export function createApiApp() {
     res.set({
       "Cache-Control": "private, no-store",
       "Content-Disposition": `attachment; filename="notedeck-data-${new Date().toISOString().slice(0, 10)}.json"`,
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
     });
-    res.json(exportData);
+    await pipeline(Readable.from(accountExportJson(exportData, sections), { objectMode: false }), res);
+    logSettingsEvent("account_exported", user.id);
   }));
 
-  app.delete("/api/account", requireAuth, rateLimit("delete-account", 5, "Too many deletion attempts. Wait a minute and try again.", (req: AuthedRequest) => req.userId!), route(async (req: AuthedRequest, res) => {
-
+  app.delete("/api/account", requireAuth, rateLimit("delete-account", 5, "Too many deletion attempts. Wait a minute and try again.", (req: AuthedRequest) => req.userId!),
+    (req, res, next) => req.body?.password ? limitDeletePassword(req, res, next) : next(),
+    route(async (req: AuthedRequest, res) => {
+    logSettingsEvent("account_delete_attempted", req.userId!);
     const parsed = accountDeletionSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid deletion confirmation." });
@@ -410,7 +530,8 @@ export function createApiApp() {
     }
     const passwordConfirmed = Boolean(user.passwordHash && parsed.data.password &&
       verifyPassword(parsed.data.password, user.passwordHash));
-    if (!passwordConfirmed && !(user.googleSubject && hasDeletionProof(req, user.id))) {
+    if (!passwordConfirmed && !accountProofTimeLeft(req, user.id, DELETION_COOKIE)) {
+      logSettingsEvent("delete_confirmation_failed", user.id);
       res.status(403).json({ error: "Confirm your password or verify your linked Google account before deleting your account." });
       return;
     }
@@ -432,7 +553,10 @@ export function createApiApp() {
     db.sprintRounds = db.sprintRounds?.filter(entry => entry.userId !== user.id);
     db.generationJobs = db.generationJobs.filter((record) => record.userId !== user.id);
     db.adminAudit = (db.adminAudit ?? []).filter((record) => record.actorId !== user.id && record.targetId !== user.id);
+    // The revision-checked write commits the last-admin decision and the entire deletion together.
     await writeDb(db);
+    logSettingsEvent("account_deleted", user.id);
+    res.clearCookie(PASSWORD_PROOF_COOKIE, { path: "/api/account" });
     res.clearCookie(DELETION_COOKIE, { path: "/api/account" });
 
     res.clearCookie(COOKIE_NAME, { path: "/", sameSite: "lax", secure: process.env.NODE_ENV === "production" });

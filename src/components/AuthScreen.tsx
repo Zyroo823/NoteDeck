@@ -89,7 +89,9 @@ export function AuthScreen({
       });
       const data = (await res.json()) as { user?: AuthUser; error?: string };
       if (!res.ok || !data.user) {
-        setErrorMessage(data.error ?? "Invalid email or password.");
+        setErrorMessage(res.status === 401
+          ? "Incorrect email or password. If you signed up with Google, try Continue with Gmail."
+          : data.error ?? "Could not sign in.");
         return;
       }
       onAuthenticated(data.user);

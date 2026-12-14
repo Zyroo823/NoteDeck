@@ -3,7 +3,8 @@ import type { NextFunction, Request, RequestHandler, Response } from "express";
 
 export const SESSION_COOKIE = "notedeck_session";
 export const DELETION_COOKIE = "notedeck_delete_proof";
-export const DELETION_PROOF_MS = 5 * 60 * 1000;
+export const PASSWORD_PROOF_COOKIE = "notedeck_password_proof";
+export const GOOGLE_PROOF_MS = 5 * 60 * 1000;
 
 export function route<T extends Request>(handler: (req: T, res: Response, next: NextFunction) => unknown): RequestHandler {
   return (req, res, next) => {
@@ -54,9 +55,20 @@ export function hashSession(token: string): string {
   return crypto.createHash("sha256").update(token).digest("base64url");
 }
 
-export function hasDeletionProof(req: Request, userId: string): boolean {
-  const proof = req.signedCookies?.[DELETION_COOKIE];
+export function accountProofTimeLeft(req: Request, userId: string, cookieName: string): number {
+  const proof = req.signedCookies?.[cookieName];
   const token = req.cookies?.[SESSION_COOKIE];
-  return typeof token === "string" && proof?.userId === userId && proof?.sessionHash === hashSession(token) &&
-    typeof proof.expiresAt === "number" && Date.now() < proof.expiresAt;
+  if (typeof token !== "string" || proof?.userId !== userId || proof.sessionHash !== hashSession(token) ||
+      typeof proof.expiresAt !== "number" || !Number.isFinite(proof.expiresAt)) return 0;
+  return Math.max(0, proof.expiresAt - Date.now());
+}
+
+export function issueAccountProof(res: Response, cookieName: string, userId: string, sessionToken: string, secure: boolean) {
+  res.cookie(cookieName, {
+    userId, sessionHash: hashSession(sessionToken), expiresAt: Date.now() + GOOGLE_PROOF_MS,
+  }, { httpOnly: true, secure, sameSite: "lax", path: "/api/account", signed: true, maxAge: GOOGLE_PROOF_MS });
+}
+
+export function logSettingsEvent(event: string, userId: string) {
+  console.info(JSON.stringify({ event, userId }));
 }

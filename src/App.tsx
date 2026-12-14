@@ -29,7 +29,11 @@ const SprintStage = lazy(() => import("./components/sprint/SprintStage"));
 
 function getInitialTheme(): "dark" | "light" {
   if (typeof window === "undefined") return "dark";
-  return window.localStorage.getItem("notedeck-theme") === "light" ? "light" : "dark";
+  try {
+    return window.localStorage.getItem("notedeck-theme") === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
 }
 
 function readCurrentUrlPath(): string {
@@ -92,7 +96,11 @@ export default function App() {
     } else {
       document.documentElement.classList.remove("dark");
     }
-    window.localStorage.setItem("notedeck-theme", theme);
+    try {
+      window.localStorage.setItem("notedeck-theme", theme);
+    } catch {
+      // Theme switching still works when the browser blocks persistent storage.
+    }
   }, [theme]);
 
   useEffect(() => {

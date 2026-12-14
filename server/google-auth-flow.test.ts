@@ -5,11 +5,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import cookieParser from "cookie-parser";
-import express from "express";
 import { LoginTicket, OAuth2Client } from "google-auth-library";
 import { TERMS_VERSION } from "../src/lib/legal";
-import { requireSameOrigin, SESSION_COOKIE } from "./security";
+import { SESSION_COOKIE } from "./security";
 
 test("Gmail sign-in and signup share the same account flow", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "notedeck-google-test-"));
@@ -17,6 +15,7 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
 
   const config = {
     NODE_ENV: "development",
+    DATABASE_URL: "",
     SESSION_SECRET: "notedeck-google-auth-test-session-secret",
     GOOGLE_OAUTH_CLIENT_ID: "test-client-id",
     GOOGLE_OAUTH_CLIENT_SECRET: "test-client-secret",
@@ -35,14 +34,15 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
   // The JSON store resolves its data directory when first imported.
   const cwd = process.cwd();
   process.chdir(directory);
-  const { createSessionToken, readDb, writeDb, verifySessionToken } = await import("./store")
+  const { readDb, writeDb, verifySessionToken } = await import("./store")
     .finally(() => process.chdir(cwd));
-  const { registerGoogleAuth } = await import("./google-auth");
+  const { createApiApp } = await import("../server");
 
   let authorizationUrl: URL;
   let subject = "google-subject";
   let email = "new-user@gmail.com";
   let failTokenExchange = false;
+  let firstSession: string;
   t.mock.method(OAuth2Client.prototype, "getToken", async ({ code, codeVerifier }: { code: string; codeVerifier: string }) => {
     if (failTokenExchange) {
       throw Object.assign(new Error("sensitive token response must not be logged"), { code: "invalid_grant" });
@@ -67,12 +67,7 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
     return new LoginTicket(undefined, payload);
   });
 
-  const app = express();
-  app.use("/api", requireSameOrigin);
-  app.use(cookieParser(config.SESSION_SECRET));
-  app.use(express.json());
-  registerGoogleAuth(app, (res, user) => res.cookie(SESSION_COOKIE, createSessionToken(user)));
-  const server = app.listen(0, "127.0.0.1");
+  const server = createApiApp().listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
   const address = server.address();
@@ -80,12 +75,16 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
   const origin = `http://127.0.0.1:${address.port}`;
   const authUrl = `${origin}/api/auth/google`;
 
-  async function start(intent: "login" | "signup") {
-    const response = await fetch(authUrl, {
+  async function post(path: string, body: unknown, cookie = "") {
+    return fetch(origin + path, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Origin: origin },
-      body: JSON.stringify({ intent }),
+      headers: { "Content-Type": "application/json", Origin: origin, Cookie: cookie },
+      body: JSON.stringify(body),
     });
+  }
+
+  async function start(intent: "login" | "signup" | "set-password", session = "") {
+    const response = await post("/api/auth/google", { intent }, session);
     assert.equal(response.status, 200);
     const cookie = response.headers.get("set-cookie")?.split(";")[0];
     assert(cookie);
@@ -95,7 +94,7 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
     const state = authorizationUrl.searchParams.get("state");
     assert(state);
     return () => fetch(`${authUrl}/callback?${new URLSearchParams({ state, code: "test-code" })}`, {
-      headers: { Cookie: cookie },
+      headers: { Cookie: [cookie, session].filter(Boolean).join("; ") },
       redirect: "manual",
     });
   }
@@ -113,6 +112,7 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
     const callback = await start("login");
     const startCompleted = Date.now();
     const response = await callback();
+    firstSession = response.headers.getSetCookie().find((value) => value.startsWith(`${SESSION_COOKIE}=`))!.split(";")[0];
     const db = await readDb();
     assert.equal(db.users.length, 1);
     const [user] = db.users;
@@ -134,6 +134,58 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
       assert.deepEqual(db, original);
       assertSignedIn(response, db, original.users[0].id);
     }
+  });
+
+  await t.test("manual signup catches the Gmail typo", async () => {
+    const response = await post("/api/auth/signup", {
+      name: "Test Learner", email: "learner@GMAI.COM", password: "test-fixture-password", acceptTerms: true,
+    });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /@gmail\.com/);
+  });
+
+  await t.test("a Google account can add its first password after confirming the linked identity", async (t) => {
+    const user = (await readDb()).users[0];
+    const session = firstSession;
+    const password = "test-fixture-password";
+    const setupPath = "/api/account/password";
+    assert.equal((await post("/api/auth/login", { email, password })).status, 401);
+    assert.equal((await post(setupPath, { password }, session)).status, 403);
+
+    const wrongAccount = await start("set-password", session);
+    subject = "wrong-google-account";
+    try {
+      assert.equal((await wrongAccount()).headers.get("location"), "/settings?passwordGoogle=failed");
+    } finally {
+      subject = user.googleSubject!;
+    }
+
+    const confirmation = await (await start("set-password", session))();
+    assert.equal(confirmation.headers.get("location"), "/settings?passwordGoogle=ready");
+    const proof = confirmation.headers.getSetCookie().find((value) => value.startsWith("notedeck_password_proof="))!.split(";")[0];
+    const confirmedSession = `${session}; ${proof}`;
+    const checkProof = () => fetch(`${origin}/api/account/confirmation`, { headers: { Cookie: confirmedSession } });
+    const beforeExpiry = await checkProof();
+    assert((await beforeExpiry.json()).passwordSetupMs > 0);
+    const afterExpiry = Date.now() + 5 * 60 * 1000 + 1;
+    const clock = t.mock.method(Date, "now", () => afterExpiry);
+    try {
+      const expired = await checkProof();
+      assert.equal((await expired.json()).passwordSetupMs, 0);
+      assert.equal((await post(setupPath, { password }, confirmedSession)).status, 403);
+    } finally {
+      clock.mock.restore();
+    }
+    const saved = await post(setupPath, { password }, confirmedSession);
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).user.hasPassword, true);
+    assert.equal((await post(setupPath, { password }, confirmedSession)).status, 401);
+    const newSession = saved.headers.getSetCookie().find((value) => value.startsWith(`${SESSION_COOKIE}=`))!.split(";")[0];
+    assert.equal((await post(setupPath, { password }, `${newSession}; ${proof}`)).status, 409);
+
+    const login = await post("/api/auth/login", { email, password });
+    assert.equal(login.status, 200);
+    assert.equal((await login.json()).user.id, user.id);
   });
 
   await t.test("signup intent creates an account without a checkbox", async () => {

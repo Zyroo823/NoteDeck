@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { settingsProfileUpdateSchema } from "../src/lib/schemas";
+
+test("Settings names preserve punctuation after normalization", () => {
+  assert.deepEqual(settingsProfileUpdateSchema.parse({ name: "  John\t Mar\u200B Z. O'Neil-Aledon\u0000 " }),
+    { name: "John Mar Z. O'Neil-Aledon" });
+  assert.equal(settingsProfileUpdateSchema.safeParse({ name: "\u200B." }).success, false);
+  assert.equal(settingsProfileUpdateSchema.safeParse({ name: "A".repeat(61) }).success, false);
+});
+
+test("Settings routes protect profile updates, exports and permanent deletion", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "notedeck-settings-test-"));
+  const cwd = process.cwd();
+  t.mock.method(console, "info", () => {});
+  const previousSecret = process.env.SESSION_SECRET;
+  process.env.SESSION_SECRET = "test-fixture-notedeck-settings-session-secret";
+  t.after(async () => {
+    if (previousSecret === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = previousSecret;
+    await rm(directory, { recursive: true, force: true });
+  });
+  process.chdir(directory);
+  const { readDb, writeDb } = await import("./store").finally(() => process.chdir(cwd));
+  const { createApiApp } = await import("../server");
+  const server = createApiApp().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const password = "local-test-fixture-password";
+
+  function request(path: string, cookie = "", method = "GET", body?: unknown, requestOrigin = origin) {
+    return fetch(origin + "/api" + path, {
+      method,
+      headers: { Cookie: cookie, Origin: requestOrigin, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function signup(name: string) {
+    const email = `${name}@example.test`;
+    const response = await request("/auth/signup", "", "POST", { name, email, password, acceptTerms: true });
+    assert.equal(response.status, 201);
+    const { user } = await response.json();
+    const cookie = response.headers.getSetCookie()[0].split(";")[0];
+    return { id: user.id as string, email, cookie };
+  }
+  const owner = await signup("owner");
+  const other = await signup("other");
+
+  await t.test("profile validation and CSRF failures share the Settings error shape", async () => {
+    const invalid = await request("/profile", owner.cookie, "PATCH", { name: " A " });
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error.code, "invalid_request");
+    const crossOrigin = await request("/profile", owner.cookie, "PATCH", { name: "Cross Origin" }, "https://example.test");
+    assert.equal(crossOrigin.status, 403);
+    assert.equal((await crossOrigin.json()).error.code, "forbidden");
+    const valid = await request("/profile", owner.cookie, "PATCH", { name: "  John  Mar Z. O'Neil " });
+    assert.equal(valid.status, 200);
+    assert.equal((await valid.json()).user.name, "John Mar Z. O'Neil");
+  });
+
+  await t.test("a large export stays scoped and contains no credentials", async () => {
+    const db = await readDb();
+    db.users.find((user) => user.id === owner.id)!.googleSubject = "private-google-fixture";
+    const createdAt = new Date().toISOString();
+    db.studySets.push({ id: "owner-set", userId: owner.id, folderId: null, title: "Test set", sourceType: "manual", createdAt, updatedAt: createdAt },
+      { id: "other-set", userId: other.id, folderId: null, title: "Other private set", sourceType: "manual", createdAt, updatedAt: createdAt });
+    for (let i = 0; i < 5000; i++) {
+      db.cards.push({ id: `owner-card-${i}`, setId: "owner-set", term: `Term ${i}`, definition: "D".repeat(400),
+        position: i, isStarred: false, masteryStatus: "new" });
+    }
+    db.folders = [{ id: "owner-folder", userId: owner.id, name: "Owned Folder" }];
+    db.studyGuides.push({ id: "owner-guide", userId: owner.id, setId: "owner-set", title: "Owned Guide",
+      content: { summary: "Test summary", key_concepts: [{ heading: "Concept", bullets: ["Bullet"] }], important_terms: [] },
+      createdAt, updatedAt: createdAt });
+    db.generationJobs.push({ id: "owner-job", userId: owner.id, status: "failed", stepMessage: "Test fixture",
+      sourceKind: "text", previewResult: null, resultSetId: "owner-set", resultGuideId: "owner-guide",
+      error: "Test fixture", createdAt, updatedAt: createdAt });
+    db.quizAttempts.push({ id: "owner-quiz", userId: owner.id, setId: "owner-set", attemptType: "practice_test",
+      score: 2, total: 2, createdAt });
+    (db.matchRounds ??= []).push({ id: "owner-match", userId: owner.id, setId: "owner-set", cardCount: 2,
+      startedAt: createdAt, status: "started", tiles: [] });
+    (db.pointTransactions ??= []).push({ id: "owner-purchase", userId: owner.id, sourceId: "fixture-item",
+      kind: "purchase", itemName: "Fixture cosmetic", amount: 5, createdAt });
+    db.studyGroups = [
+      { id: "owner-group", name: "Owner's Group", ownerId: owner.id, memberIds: [owner.id, other.id], inviteCode: "owner-code", createdAt },
+      { id: "other-group", name: "Other's Group", ownerId: other.id, memberIds: [other.id, owner.id], inviteCode: "other-code", createdAt },
+    ];
+    await writeDb(db);
+
+    const exported = await request("/account/export", owner.cookie);
+    assert.equal(exported.status, 200);
+    assert.match(exported.headers.get("content-disposition") ?? "", /^attachment; filename="notedeck-data-/);
+    assert.match(exported.headers.get("cache-control") ?? "", /no-store/);
+    assert.equal(exported.headers.get("x-content-type-options"), "nosniff");
+    const raw = await exported.text();
+    assert(!raw.includes("Other private set"));
+    assert(!/passwordHash|googleSubject|private-google-fixture|inviteCode/.test(raw));
+    const data = JSON.parse(raw);
+    assert.equal(data.cards.length, 5000);
+    assert.equal(data.studySets.length, 1);
+  });
+
+  await t.test("password proof is rate limited and bound to the session", async () => {
+    const noProof = await request("/account/confirmation?confirmGoogle=ready&passwordGoogle=ready", owner.cookie);
+    assert.deepEqual(await noProof.json(), { deleteMs: 0, passwordSetupMs: 0 });
+    for (let i = 0; i < 5; i++) {
+      const failure = await request("/account/delete-confirmation", other.cookie, "POST", { password: "incorrect" });
+      assert.equal(failure.status, 403);
+    }
+    const limited = await request("/account/delete-confirmation", other.cookie, "POST", { password });
+    assert.equal(limited.status, 429);
+    assert(Number(limited.headers.get("retry-after")) > 0);
+    assert.equal((await limited.json()).error.code, "rate_limited");
+  });
+
+  await t.test("delete requires matching email and proof, preserves the last administrator, and safely rejects replay", async () => {
+    const confirm = await request("/account/delete-confirmation", owner.cookie, "POST", { password });
+    assert.equal(confirm.status, 200);
+    const proof = confirm.headers.getSetCookie()[0];
+    assert.match(proof, /HttpOnly/i);
+    assert.match(proof, /SameSite=Lax/i);
+    const confirmed = `${owner.cookie}; ${proof.split(";")[0]}`;
+    const transplant = await request("/account/confirmation", `${other.cookie}; ${proof.split(";")[0]}`);
+    assert.equal((await transplant.json()).deleteMs, 0);
+    const status = await request("/account/confirmation", confirmed);
+    assert((await status.json()).deleteMs > 0);
+
+    assert.equal((await request("/account", confirmed, "DELETE", { email: other.email })).status, 400);
+    assert.equal((await request("/account", owner.cookie, "DELETE", { email: owner.email })).status, 403);
+
+    let db = await readDb();
+    db.users.find((user) => user.id === owner.id)!.role = "admin";
+    await writeDb(db);
+    const lastAdmin = await request("/account", confirmed, "DELETE", { email: owner.email });
+    assert.equal(lastAdmin.status, 400);
+    assert.match((await lastAdmin.json()).error.message, /last active administrator/);
+
+    db = await readDb();
+    db.users.find((user) => user.id === other.id)!.role = "admin";
+    await writeDb(db);
+    const deleted = await request("/account", confirmed, "DELETE", { email: owner.email.toUpperCase() });
+    assert.equal(deleted.status, 200);
+    assert.equal((await request("/account", confirmed, "DELETE", { email: owner.email })).status, 401);
+    db = await readDb();
+    assert.deepEqual(db.users.map((user) => user.id), [other.id]);
+    assert.deepEqual(db.studySets.map((set) => set.id), ["other-set"]);
+    assert.deepEqual(db.cards, []);
+    assert.deepEqual(db.folders, []);
+    assert.deepEqual(db.studyGuides, []);
+    assert.deepEqual(db.generationJobs, []);
+    assert.deepEqual(db.quizAttempts, []);
+    assert.deepEqual(db.matchRounds, []);
+    assert.deepEqual(db.pointTransactions, []);
+    assert.deepEqual(db.studyGroups?.map(({ id, memberIds }) => ({ id, memberIds })), [{ id: "other-group", memberIds: [other.id] }]);
+  });
+});
