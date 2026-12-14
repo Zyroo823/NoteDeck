@@ -19,6 +19,7 @@ import { readWallet } from "./server/wallet";
 import { mockTestSource } from "./server/generated-test";
 import {
   cardInputSchema,
+  accountSettingsPatchSchema,
   accountDeletionSchema,
   folderItemInputSchema,
   folderNameSchema,
@@ -26,6 +27,7 @@ import {
   markNotificationsReadSchema,
   pastedTextSchema,
   profileUpdateSchema,
+  resolveAccountSettings,
   saveGeneratedResultSchema,
   setPasswordSchema,
   settingsProfileUpdateSchema,
@@ -80,6 +82,7 @@ const settingsErrorCodes: Record<number, string> = {
 function usesSettingsErrors(req: Request): boolean {
   const path = req.originalUrl.split("?", 1)[0].replace(/\/$/, "").toLowerCase();
   return (path === "/api/profile" && req.method === "PATCH") ||
+    (path === "/api/settings" && (req.method === "GET" || req.method === "PATCH")) ||
     (path === "/api/account/password" && req.method === "POST") ||
     (path === "/api/account/confirmation" && req.method === "GET") ||
     (path === "/api/account/delete-confirmation" && req.method === "POST") ||
@@ -389,6 +392,41 @@ export function createApiApp() {
   app.post("/api/profile/cosmetics/purchase", requireAuth, writeCosmetic(purchaseCosmetic));
   app.patch("/api/profile/cosmetics/equip", requireAuth, writeCosmetic(equipCosmetic));
 
+  app.get("/api/settings", requireAuth, (req: AuthedRequest, res) => {
+    const user = req.db!.users.find((record) => record.id === req.userId)!;
+    res.set("Cache-Control", "private, no-store").json({ settings: resolveAccountSettings(user.settings) });
+  });
+
+  app.patch("/api/settings", requireAuth, rateLimit("update-settings", 30, "Too many settings updates. Try again shortly.", (req: AuthedRequest) => req.userId!),
+    route(async (req: AuthedRequest, res) => {
+      res.set("Cache-Control", "private, no-store");
+      const parsed = accountSettingsPatchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Send at least one supported setting with a valid value." });
+        return;
+      }
+      let db = req.db!;
+      for (let attempt = 0; ; attempt++) {
+        const user = db.users.find((record) => record.id === req.userId)!;
+        const settings = { ...resolveAccountSettings(user.settings), ...parsed.data };
+        user.settings = { ...user.settings, ...parsed.data };
+        try {
+          await writeDb(db);
+        } catch (error) {
+          if (!(error instanceof StoreConflict) || attempt >= 2) throw error;
+          db = await readDb();
+          if (verifySessionToken(req.cookies?.[COOKIE_NAME], db) !== req.userId) {
+            res.status(401).json({ error: "Session expired. Please log in again." });
+            return;
+          }
+          continue;
+        }
+        logSettingsEvent("settings_updated", user.id);
+        res.json({ settings });
+        return;
+      }
+    }));
+
   app.get("/api/account/confirmation", requireAuth, (req: AuthedRequest, res) => {
     const user = req.db!.users.find((record) => record.id === req.userId)!;
     res.set("Cache-Control", "no-store").json({
@@ -468,6 +506,7 @@ export function createApiApp() {
     const setIds = new Set(studySets.map((record) => record.id));
     const exportData = {
       exportedAt: new Date().toISOString(),
+      settings: resolveAccountSettings(user.settings),
       account: {
         id: user.id,
         name: user.name,

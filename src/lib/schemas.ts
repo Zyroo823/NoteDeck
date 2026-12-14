@@ -39,6 +39,26 @@ export const settingsProfileUpdateSchema = z.strictObject({
     .pipe(z.string().min(2, "Enter at least 2 characters.").max(60, "Enter no more than 60 characters.")),
 });
 
+export const accountSettingsSchema = z.strictObject({
+  theme: z.enum(["system", "light", "dark"]),
+  reduceMotion: z.boolean(),
+  textSize: z.enum(["normal", "large"]),
+});
+
+export type AccountSettings = z.infer<typeof accountSettingsSchema>;
+export const defaultAccountSettings: Readonly<AccountSettings> = {
+  theme: "dark",
+  reduceMotion: false,
+  textSize: "normal",
+};
+
+export const accountSettingsPatchSchema = accountSettingsSchema.partial()
+  .refine((patch) => Object.values(patch).some((value) => value !== undefined), "Change at least one setting.");
+
+export function resolveAccountSettings(saved?: Partial<AccountSettings>): AccountSettings {
+  return { ...defaultAccountSettings, ...saved };
+}
+
 export const cardInputSchema = z.object({
   term: z.string().trim().min(1, "Term is required").max(300, "Term is too long"),
   definition: z.string().trim().min(1, "Definition is required").max(2000, "Definition is too long"),

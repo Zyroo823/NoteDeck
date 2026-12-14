@@ -53,6 +53,41 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
   }
   const owner = await signup("owner");
   const other = await signup("other");
+  const settingsDefaults = { theme: "dark", reduceMotion: false, textSize: "normal" };
+
+  await t.test("settings work for existing accounts and reject unauthorized or invalid updates", async () => {
+    const before = await readDb();
+    assert.equal(before.users.find((user) => user.id === owner.id)?.settings, undefined);
+    const defaults = await request("/settings", owner.cookie);
+    assert.equal(defaults.status, 200);
+    assert.match(defaults.headers.get("cache-control") ?? "", /no-store/);
+    assert.deepEqual((await defaults.json()).settings, settingsDefaults);
+    assert.equal((await request("/settings")).status, 401);
+    assert.equal((await request("/settings", "", "PATCH", { theme: "light" })).status, 401);
+    const crossOrigin = await request("/settings", owner.cookie, "PATCH", { theme: "light" }, "https://example.test");
+    assert.equal(crossOrigin.status, 403);
+    assert.equal((await crossOrigin.json()).error.code, "forbidden");
+
+    for (const invalid of [{}, { theme: "solar" }, { reduceMotion: "yes" }, { textSize: "tiny" }, { userId: other.id, theme: "light" }]) {
+      const response = await request("/settings", owner.cookie, "PATCH", invalid);
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error.code, "invalid_request");
+    }
+    assert.deepEqual((await (await request("/settings", owner.cookie)).json()).settings, settingsDefaults);
+  });
+
+  await t.test("separate settings changes merge, persist and stay scoped to the current user", async () => {
+    const updates = await Promise.all([
+      request("/settings", owner.cookie, "PATCH", { theme: "system" }),
+      request("/settings", owner.cookie, "PATCH", { textSize: "large", reduceMotion: true }),
+    ]);
+    assert.deepEqual(updates.map(({ status }) => status), [200, 200]);
+    const after = { theme: "system", textSize: "large", reduceMotion: true };
+    assert.deepEqual((await (await request("/settings", owner.cookie)).json()).settings, after);
+    assert.deepEqual((await (await request("/settings", other.cookie)).json()).settings, settingsDefaults);
+    const db = await readDb();
+    assert.deepEqual(db.users.find((user) => user.id === owner.id)?.settings, after);
+  });
 
   await t.test("profile validation and CSRF failures share the Settings error shape", async () => {
     const invalid = await request("/profile", owner.cookie, "PATCH", { name: " A " });
@@ -104,6 +139,7 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
     assert(!raw.includes("Other private set"));
     assert(!/passwordHash|googleSubject|private-google-fixture|inviteCode/.test(raw));
     const data = JSON.parse(raw);
+    assert.deepEqual(data.settings, { theme: "system", textSize: "large", reduceMotion: true });
     assert.equal(data.cards.length, 5000);
     assert.equal(data.studySets.length, 1);
   });

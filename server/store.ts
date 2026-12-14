@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import postgres from "postgres";
-import type { StudyGuideContent, AiGenerationOutput } from "../src/lib/schemas";
+import type { AccountSettings, StudyGuideContent, AiGenerationOutput } from "../src/lib/schemas";
 import type { StudyChatTurn } from "../src/types/api";
 import type { IssuedAttempt, AssessmentEvidence } from "./assessments";
 import type { GeneratedTest, MockTest } from "./generated-test";
@@ -23,6 +23,7 @@ export interface UserRecord {
   termsAcceptedAt?: string;
   termsVersion?: string;
   equippedCosmetics?: EquippedCosmetics;
+  settings?: Partial<AccountSettings>;
   createdAt: string;
 }
 

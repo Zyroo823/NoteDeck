@@ -21,6 +21,7 @@ import { HelpView } from "@/src/components/HelpView";
 import { NotificationsView } from "@/src/components/NotificationsView";
 import { StudyGroupsView, StudyGroupView } from "@/src/components/StudyGroupsView";
 import { useNotifications } from "@/src/lib/useNotifications";
+import { useAccountSettings } from "@/src/lib/useAccountSettings";
 import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
 
@@ -53,7 +54,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<"login" | "signup">(() =>
     readCurrentUrlPath().startsWith("/signup") ? "signup" : "login"
   );
-  const [theme, setTheme] = useState<"dark" | "light">(getInitialTheme);
+  const [browserTheme, setBrowserTheme] = useState<"dark" | "light">(getInitialTheme);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [folderList, setFolderList] = useState<{
     userId: string;
@@ -65,6 +66,9 @@ export default function App() {
   const matchReturnSet = useRef<string | null>(null);
   const guardHistory = useRef<((event: PopStateEvent) => boolean) | null>(null);
   const userId = user?.id;
+  const accountSettings = useAccountSettings(userId);
+  const accountTheme = accountSettings.state.settings?.theme;
+  const theme = accountTheme ? (accountTheme === "light" ? "light" : "dark") : browserTheme;
   const notifications = useNotifications(userId, currentPath);
 
   const navigate = useCallback((nextPath: string) => {
@@ -90,18 +94,18 @@ export default function App() {
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
+
   useEffect(() => {
-    if (theme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    if (userId && (!accountTheme || accountSettings.state.status === "saving")) return;
     try {
       window.localStorage.setItem("notedeck-theme", theme);
     } catch {
       // Theme switching still works when the browser blocks persistent storage.
     }
-  }, [theme]);
+  }, [theme, userId, accountTheme, accountSettings.state.status]);
 
   useEffect(() => {
     let active = true;
@@ -146,7 +150,9 @@ export default function App() {
   }, [userId, folderRetry]);
 
   function toggleTheme() {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    if (userId) accountSettings.update({ theme: nextTheme });
+    else setBrowserTheme(nextTheme);
   }
 
   async function handleLogout() {
@@ -354,6 +360,10 @@ export default function App() {
           user={user!}
           theme={theme}
           onToggleTheme={toggleTheme}
+          themeAvailable={Boolean(accountTheme)}
+          themeSaveStatus={accountSettings.state.status}
+          themeSaveError={accountSettings.state.error}
+          onRetryTheme={accountSettings.reload}
           onUserUpdated={(updated) => setUser(updated)}
           onAccountDeleted={() => {
             setUser(null);

@@ -46,6 +46,10 @@ interface SettingsViewProps {
   user: AuthUser;
   theme: "dark" | "light";
   onToggleTheme: () => void;
+  themeAvailable: boolean;
+  themeSaveStatus: "loading" | "ready" | "saving" | "saved" | "error";
+  themeSaveError?: string;
+  onRetryTheme: () => void;
   onUserUpdated: (user: AuthUser) => void;
   onAccountDeleted: () => void;
 }
@@ -54,6 +58,10 @@ export function SettingsView({
   user,
   theme,
   onToggleTheme,
+  themeAvailable,
+  themeSaveStatus,
+  themeSaveError,
+  onRetryTheme,
   onUserUpdated,
   onAccountDeleted,
 }: SettingsViewProps) {
@@ -427,11 +435,22 @@ export function SettingsView({
         <button
           type="button"
           onClick={onToggleTheme}
+          disabled={!themeAvailable}
           className={`${outlineButton} gap-2 hover:bg-slate-100 dark:hover:bg-[#1C2336]`}
         >
           {theme === "dark" ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
           Switch to {theme === "dark" ? "light" : "dark"} mode
         </button>
+        <div className="w-full">
+          <p role="status" aria-live="polite" className="text-sm text-slate-600 dark:text-slate-300">
+            {themeSaveStatus === "loading" ? "Loading appearance preferences…" :
+              themeSaveStatus === "saving" ? "Saving…" : themeSaveStatus === "saved" ? "Saved" : ""}
+          </p>
+          {themeSaveError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{themeSaveError}</p>}
+          {themeSaveStatus === "error" && !themeAvailable && (
+            <button type="button" onClick={onRetryTheme} className={`${outlineButton} mt-2`}>Retry loading preferences</button>
+          )}
+        </div>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
