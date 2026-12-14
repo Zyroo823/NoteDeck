@@ -185,9 +185,7 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
       title: "Orbit", cards: [{ term: "Satellite", definition: "An object that orbits another object." }],
       study_guide: { summary: "Natural satellites orbit other objects.", key_concepts: [{ heading: "Orbit", bullets: ["The Moon orbits Earth."] }], important_terms: ["Satellite"] },
     };
-    const generatedTest = [1, 2, 3].map(number => ({
-      prompt: `Source question ${number}`, choices: ["Earth", "Mars", "Saturn", "Jupiter"], correctIndex: 0,
-    }));
+    const sampleQuestion = { prompt: "Source question", choices: ["Earth", "Mars", "Saturn", "Jupiter"], correctIndex: 0 };
     const previousKey = process.env.GEMINI_API_KEY;
     process.env.GEMINI_API_KEY = "fixture-only";
     caseContext.after(() => {
@@ -197,17 +195,35 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
     const realFetch = globalThis.fetch;
     const notes = "The Moon is Earth's natural satellite. It moves around Earth in an orbit.";
     let serviceCalls = 0;
+    let rejectedQuizBatch = false;
     caseContext.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input);
       if (url.origin === origin) return realFetch(input, init);
       assert.equal(url.hostname, "generativelanguage.googleapis.com");
-      assert(String(init?.body).includes("natural satellite"));
+      const body = String(init?.body);
       serviceCalls++;
-      const output = serviceCalls === 1
-        ? [{ ...generatedTest[0], choices: ["Earth", " earth ", "Mars", "Saturn"] }]
-        : generatedTest;
+      let output: object;
+      if (body.includes("Inventory this entire section")) {
+        assert(body.includes("natural satellite"));
+        output = { cards: [{ ...editing.cards[0], evidence: "natural satellite" }] };
+      } else if (body.includes("Audit this section")) {
+        output = { cards: [{ term: "Orbit", definition: "The path an object follows around another object.", evidence: "around Earth in an orbit" }] };
+      } else if (body.includes("Organize the extracted terms")) {
+        output = { title: editing.title, study_guide: editing.study_guide };
+      } else {
+        const count = Number(body.match(/Write exactly (\d+) distinct/)?.[1]);
+        assert(count > 0);
+        const questions = Array.from({ length: count }, (_, n) => ({
+          ...sampleQuestion, prompt: `Source question ${serviceCalls}.${n}`, explanation: "The Moon orbits Earth.",
+        }));
+        if (!rejectedQuizBatch) {
+          rejectedQuizBatch = true;
+          questions[0].choices = ["Earth", " earth ", "Mars", "Saturn"];
+        }
+        output = { questions };
+      }
       return Response.json({ candidates: [{
-        content: { parts: [{ text: JSON.stringify({ ...editing, test_questions: output }) }] }, finishReason: "STOP",
+        content: { parts: [{ text: JSON.stringify(output) }] }, finishReason: "STOP",
       }] });
     });
     const queued = await request("/generate", owner, "POST", { text: notes });
@@ -219,29 +235,36 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
       preview = await (await request(jobPath, owner)).json();
     }
     assert.equal(preview.job.status, "done");
-    assert.equal(serviceCalls, 2);
+    assert.equal(serviceCalls, 6);
+    assert.deepEqual(preview.job.previewResult.cards.map(({ term }: { term: string }) => term), ["Satellite", "Orbit"]);
     assert.equal(preview.job.generatedTest, undefined);
     assert(!JSON.stringify(preview).includes("correctIndex"));
-    const saved = await request(jobPath + "/save", owner, "POST", { ...editing, generatedTest: [{ ...generatedTest[0], correctIndex: 1 }] });
+    const saved = await request(jobPath + "/save", owner, "POST", { ...editing, generatedTest: [{ ...sampleQuestion, correctIndex: 1 }] });
     assert.equal(saved.status, 201);
     const { setId: generatedSet } = await saved.json();
     assert.equal((await start(other, generatedSet)).status, 404);
     const detail = await (await request("/sets/" + generatedSet, owner)).json();
     assert.equal(detail.set.generatedTest, undefined);
     assert.equal(detail.set.hasGeneratedTest, true);
+    assert.equal(detail.set.practiceQuizReady, true);
     const run = await open(owner, generatedSet);
     assert.equal(run.source, "generated-test");
-    assert.equal(run.questions.length, 3);
+    assert.equal(run.questions.length, 30);
     assert(run.questions.every(q => q.prompt.startsWith("Source question")));
     assert(!JSON.stringify(run).includes("correct"));
-    const response = await request("/assessments/" + run.id + "/submit", owner, "POST", { answers: selections(run, ["Earth", "Mars", "Earth"]) });
+    const answers = selections(run, run.questions.map((_, i) => i % 3 === 1 ? "Mars" : "Earth"));
+    const response = await request("/assessments/" + run.id + "/submit", owner, "POST", { answers });
     const completed: AttemptView = await response.json();
-    assert.equal(completed.result?.score, 2);
-    assert.equal(completed.result.total, 3);
+    assert.equal(completed.result?.score, 20);
+    assert.equal(completed.result.total, 30);
     assert.equal(completed.result.pointsEarned, 30);
     assert.deepEqual(await (await request("/assessments/" + run.id + "/submit", owner, "POST", {
-      answers: selections(run, ["Earth", "Mars", "Earth"]),
+      answers,
     })).json(), completed);
+    const invalid = await request("/assessments", owner, "POST", { setId: generatedSet, mode: "test", format: "expanded", questionCount: 19 });
+    assert.equal(invalid.status, 400);
+    const shorter = await request("/assessments", owner, "POST", { setId: generatedSet, mode: "test", format: "expanded", questionCount: 20 });
+    assert.equal((await shorter.json()).questions.length, 20);
     const profile = await (await request("/profile", owner)).json();
     assert(profile.wallet.transactions.some((entry: { sourceId: string; amount: number }) =>
       entry.sourceId === run.id && entry.amount === 30));
@@ -291,7 +314,9 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
         await releaseProvider;
       }
       const question = { prompt: "Which choice best applies in scenario", choices: ["A", "B", "C", "D"], correctIndex: 1, explanation: "Private reasoning for the correct choice." };
-      const questions = [1, 2, 3].map(n => ({ ...question, prompt: question.prompt + " " + n + "?" }));
+      const count = Number(String(init?.body).match(/Write exactly (\d+) distinct/)?.[1]);
+      assert(Number.isInteger(count) && count > 0, "Quiz batch must request a specific count.");
+      const questions = Array.from({ length: count }, (_, n) => ({ ...question, prompt: `${question.prompt} ${calls}.${n}?` }));
       const output = nextReply === "invalid" ? { questions: [{ ...question, correctIndex: -1 }] } : { questions };
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(output) }] }, finishReason: "STOP" }] });
     });
@@ -300,26 +325,28 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
     nextReply = "ok";
     assert.equal((await makeMock(owner)).status, 201);
     assert.equal((await makeMock(owner)).status, 200);
-    assert.equal(calls, 2);
+    assert.equal(calls, 6);
     const run: AttemptView = await (await openMock()).json();
     assert.equal(run.source, "mock-test");
+    assert.equal(run.questions.length, 50);
     assert.notEqual(run.id, ordinary.id);
     assert.equal((await open(owner, id)).id, ordinary.id);
     const url = "/assessments/" + run.id;
     assert.equal((await request(url, other)).status, 404);
     const unpublished = await Promise.all(["/account/export", "/sets/" + id, url].map(async path => (await request(path, owner)).text()));
     assert(unpublished.every(value => !value.includes("Private reasoning") && !value.includes("correctIndex") && !value.includes("correctChoiceId")));
-    const answers = selections(run, ["B", "A", "B"]);
+    const answers = selections(run, run.questions.map(() => "B"));
     assert.equal((await request(url + "/submit", other, "POST", { answers })).status, 404);
     const completed = await (await request(url + "/submit", owner, "POST", { answers })).json();
-    assert.equal(completed.result.score, 2);
-    assert.equal(completed.result.pointsEarned, 53);
+    assert.equal(completed.result.score, 50);
+    assert.equal(completed.result.pointsEarned, 100);
     assert.equal(completed.result.answers[1].feedback.correctChoice, "B");
     assert.equal(completed.result.answers[1].feedback.explanation, "Private reasoning for the correct choice.");
     assert.deepEqual(await (await request(url + "/submit", owner, "POST", { answers })).json(), completed);
     const detail = await (await request("/sets/" + id, owner)).json();
     assert.equal(detail.attempts.filter((a: { id: string, attemptType: string }) => a.id === run.id && a.attemptType === "mock_test").length, 1);
     assert.equal(detail.set.hasMockTest, true);
+    assert.equal(detail.set.mockQuizReady, true);
     const inbox = await (await request("/notifications", owner)).json();
     assert(inbox.notifications.some((entry: { id: string; title: string }) => entry.id === `quiz:${run.id}` && entry.title === "Mock Test completed"));
     const home = await (await request("/home", owner)).json();
@@ -327,6 +354,12 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
     for (const card of detail.cards) assert.equal((await request("/cards/" + card.id, owner, "DELETE")).status, 200);
     const library = await (await request("/library", owner)).json();
     assert.equal(library.sets.find((entry: { id: string }) => entry.id === id).canMockTest, true);
+    const oldDifficultyBank = await store.readDb();
+    delete oldDifficultyBank.studySets.find(set => set.id === id)!.mockQuizVersion;
+    await store.writeDb(oldDifficultyBank);
+    const blocked = await request("/assessments", owner, "POST", { setId: id, mode: "mock", format: "expanded" });
+    assert.equal(blocked.status, 409, "refresh a saved 50-question bank from the old difficulty policy");
+    assert.deepEqual(await (await request(url, owner)).json(), completed, "the completed quiz stays available");
 
     const changedId = await createSet(other);
     const changedPath = "/sets/" + changedId;

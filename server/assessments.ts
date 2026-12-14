@@ -3,9 +3,9 @@ import { z } from "zod";
 import type { AssessmentAnswer, AssessmentQuestion, AttemptView } from "../src/types/assessment";
 import type { CardRecord, QuizAttemptRecord, StudySetRecord } from "./store";
 import type { openStudyData } from "./study-data";
-import type { GeneratedTest, MockTest } from "./generated-test";
+import { hasCurrentQuizBank, type GeneratedTest, type MockTest } from "./generated-test";
 import { pointsEarnedForAttempt, rewardAssessment, type PointTransactionRecord } from "./wallet";
-import { quizQuestionCountSchema } from "../src/lib/schemas";
+import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MOCK_QUESTIONS } from "../src/lib/quizFormat";
 
 type StudyData = ReturnType<typeof openStudyData>["data"];
 const pendingAttemptFields = { test: "pendingAssessment", mock: "pendingMockAttempt", match: "pendingMatchAttempt" } as const;
@@ -56,12 +56,13 @@ function issueGeneratedTest(test: GeneratedTest | MockTest): IssuedAttempt["ques
 const startInput = z.strictObject({
   setId: z.string().min(1).max(256),
   mode: z.enum(["test", "mock", "match"]).default("test"),
-  questionCount: quizQuestionCountSchema.optional(),
+  questionCount: z.number().int().min(1).max(MAX_PRACTICE_QUESTIONS).optional(),
+  format: z.literal("expanded").optional(),
 });
 
 export function startAssessment(data: StudyData, body: unknown) {
   const input = startInput.safeParse(body);
-  if (!input.success) throw new AssessmentError(400, "Choose a study set and a question count from 1 to 10.");
+  if (!input.success) throw new AssessmentError(400, "Choose a study set and a valid question count.");
   const set = data.studySets.find(s => s.id === input.data.setId);
   if (!set) throw new AssessmentError(404, "Study set not found.");
   if (input.data.mode === "match") throw new AssessmentError(410, "Start Match from the game board.");
@@ -69,14 +70,19 @@ export function startAssessment(data: StudyData, body: unknown) {
   const field = pendingAttemptFields[input.data.mode];
   const pending = set[field];
   const generated = mock ? set.mockTest : set.generatedTest;
-  if (!generated?.length) throw new AssessmentError(409, mock
-    ? "Generate a Mock Test for this set first."
-    : "This set has no generated Test. Generate and save new study material with AI to take a Test.");
   const source = mock ? "mock-test" : "generated-test";
   if (pending?.source === source && !expired(pending)) {
     return { view: attemptView(set.id, pending), created: false };
   }
-  const count = input.data.questionCount ?? generated.length;
+  const expanded = mock ? generated?.length === MOCK_QUESTIONS : (generated?.length ?? 0) >= MIN_PRACTICE_QUESTIONS;
+  if (!generated?.length || (input.data.format === "expanded" && !hasCurrentQuizBank(set, mock ? "mock" : "test"))) throw new AssessmentError(409, mock
+    ? "Prepare the 50-question Mock Test for this set first."
+    : "This set has no generated Test in the new format. Prepare its Practice Test first.");
+  const requested = input.data.questionCount;
+  if (!mock && requested !== undefined && (expanded ? requested < MIN_PRACTICE_QUESTIONS : requested > 10)) {
+    throw new AssessmentError(400, expanded ? "Choose between 20 and 30 Practice Test questions." : "Prepare the expanded Practice Test first.");
+  }
+  const count = mock && expanded ? MOCK_QUESTIONS : requested ?? generated.length;
   // Keep the existing order for full quizzes. Short quizzes use a sample of the saved bank.
   const issuedQuestions = issueGeneratedTest(generated);
   const shortened = count < issuedQuestions.length;

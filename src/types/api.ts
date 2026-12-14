@@ -106,6 +106,8 @@ export interface StudySetDetail {
     sourceType: "manual" | "ai" | "audio";
     hasGeneratedTest: boolean;
     hasMockTest?: boolean;
+    practiceQuizReady?: boolean;
+    mockQuizReady?: boolean;
     createdAt: string;
     updatedAt: string;
   };

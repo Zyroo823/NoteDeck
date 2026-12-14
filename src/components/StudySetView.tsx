@@ -360,6 +360,7 @@ export function StudySetView({ setId, mode, onNavigate, matchButtonRef, preferen
       <div id="study-panel-test" role="tabpanel" aria-labelledby="study-tab-test" hidden={mode !== "test"}>
         {detail.set.hasGeneratedTest ? (
           preferences ? <AssessmentSession setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
+            readyBank={detail.set.practiceQuizReady}
             preferences={preferences} onAttemptSaved={() => { void loadSet(true); }} /> :
             <p role="status">Loading study preferences…</p>
         ) : (

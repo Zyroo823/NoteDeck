@@ -48,7 +48,7 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
         {label}
       </Heading>
       {match && <p className="text-sm text-slate-600 dark:text-slate-300">Pair up to six terms with their definitions. Choose a study set to play.</p>}
-      {mock && <p className="text-sm text-slate-600 dark:text-slate-400">Choose a set to practice harder scenarios one question at a time.</p>}
+      {mock && <p className="text-sm text-slate-600 dark:text-slate-400">Choose a set for 50 very hard situational and identification questions, one at a time.</p>}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]">
         {error ? (
           <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>

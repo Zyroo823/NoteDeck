@@ -4,6 +4,7 @@ import { MatchBoard } from "./MatchBoard";
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import type { AssessmentMode, AttemptView } from "@/src/types/assessment";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
+import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS } from "@/src/lib/quizFormat";
 
 const { panel, muted, primary } = assessmentStyles;
 
@@ -53,9 +54,9 @@ function QuizClock({ startedAt }: { startedAt: string }) {
   </span>;
 }
 
-export function AssessmentSession({ setId, title, active, mode, hasMockTest = false,
+export function AssessmentSession({ setId, title, active, mode, readyBank = false,
   preferences = defaultAccountSettings, onAttemptSaved }: {
-  setId: string; title: string; active: boolean; mode: AssessmentMode; hasMockTest?: boolean; onAttemptSaved: () => void;
+  setId: string; title: string; active: boolean; mode: AssessmentMode; readyBank?: boolean; onAttemptSaved: () => void;
   preferences?: Pick<AccountSettings, "quizQuestionCount" | "quizTimer">;
 }) {
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
@@ -76,15 +77,19 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
   const stateHeading = useRef<HTMLHeadingElement>(null);
   const mock = mode === "mock";
   const match = mode === "match";
-  const activity = match ? "Match" : mock ? "Mock Test" : "Test";
-  const needsGeneration = mock && !hasMockTest && !createdMock;
+  const activity = match ? "Match" : mock ? "Mock Test" : "Practice Test";
+  const needsGeneration = !match && !readyBank && !createdMock && (showSetup || !rememberedAttempt(setId, mode));
 
   const load = useCallback(async (startFresh = false, focusOnLoad = false) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setRecovery(null);
     setPending("loading");
-    const options = { setId, mode, ...(mode === "match" ? {} : { questionCount }) };
+    const options = {
+      setId, mode,
+      ...(mode === "match" ? {} : { format: "expanded" }),
+      ...(mode === "test" ? { questionCount } : {}),
+    };
     try {
       const previousId = startFresh ? null : rememberedAttempt(setId, mode);
       let view = previousId
@@ -132,13 +137,14 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
     setGenerationError("");
     setGeneratingMock(true);
     try {
-      const response = await fetch(`/api/sets/${encodeURIComponent(setId)}/mock-test`, {
+      const response = await fetch(`/api/sets/${encodeURIComponent(setId)}/${mock ? "mock-test" : "practice-test"}`, {
         method: "POST",
-        signal: AbortSignal.timeout(50_000),
+        signal: AbortSignal.timeout(240_000),
       });
       const body = await response.json().catch(() => null) as { ready?: boolean; error?: string } | null;
-      if (!response.ok || !body?.ready) throw new AttemptRequestError(response.status, body?.error ?? "Couldn't generate a Mock Test. Try again.");
+      if (!response.ok || !body?.ready) throw new AttemptRequestError(response.status, body?.error ?? `Couldn't prepare the ${activity}. Try again.`);
       setCreatedMock(true);
+      setShowSetup(true);
     } catch (error) {
       setGenerationError(error instanceof AttemptRequestError ? error.message : "Couldn't reach the test service. Try again.");
       focusNext.current = true;
@@ -189,17 +195,18 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
   }
 
   if (needsGeneration) {
-    return <section className={panel} aria-label="Mock Test setup">
-      <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">Mock Test</h2>
+    return <section className={panel} aria-label={`${activity} setup`}>
+      <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity}</h2>
       <p className={`mt-1 max-w-prose text-sm ${muted}`}>
-        Apply what you learned to harder scenarios, one question at a time. See explanations after you submit.
+        {mock ? "Answer 50 very hard situational and identification questions, one at a time. See explanations after you submit." :
+          "Prepare a medium-difficulty Practice Test with 20–30 questions from your saved study material."}
       </p>
       <p className={`mt-2 max-w-prose text-sm ${muted}`}>AI uses this set's saved notes or flashcards to generate the questions.</p>
       {generationError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{generationError}</p>}
       <button type="button" className={`mt-4 ${primary}`} disabled={generatingMock} onClick={() => { void generate(); }}>
-        {generatingMock ? "Generating…" : generationError ? "Retry generation" : "Generate Mock Test"}
+        {generatingMock ? "Generating…" : generationError ? "Retry generation" : `Prepare ${activity}`}
       </button>
-      {generatingMock && <p role="status" className={`mt-3 text-sm ${muted}`}>Creating scenario questions. This may take a moment.</p>}
+      {generatingMock && <p role="status" className={`mt-3 text-sm ${muted}`}>Creating and checking questions. This can take a few minutes.</p>}
     </section>;
   }
 
@@ -207,8 +214,9 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
     return <section className={panel} aria-label={`${activity} options`}>
       <h2 className="font-semibold">{activity} options</h2>
       <p className={`mt-1 text-sm ${muted}`}>
-        The quiz uses up to your chosen number of questions. Short quizzes earn proportionally fewer Study Points.
-        An unfinished quiz resumes with its original questions.
+        {mock ? "Very hard · 50 questions · Up to 100 Study Points." :
+          "Medium · 20–30 questions · Up to 45 Study Points. Shorter quizzes earn proportionally fewer points."}
+        {" "}An unfinished quiz resumes with its original questions.
       </p>
       <form className="mt-3 max-w-xs space-y-2" onSubmit={(event) => {
         event.preventDefault();
@@ -216,13 +224,14 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
         setShowSetup(false);
         void load(startingRetake, true);
       }}>
-        <label className="block text-sm font-medium">
+        {!mock && <label className="block text-sm font-medium">
           Questions
           <select value={questionCount} onChange={(event) => setQuestionCount(Number(event.target.value))}
             className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#0B0E17]">
-            {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
+            {Array.from({ length: MAX_PRACTICE_QUESTIONS - MIN_PRACTICE_QUESTIONS + 1 }, (_, index) => index + MIN_PRACTICE_QUESTIONS)
+              .map((count) => <option key={count} value={count}>{count}</option>)}
           </select>
-        </label>
+        </label>}
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={showTimer} onChange={(event) => setShowTimer(event.target.checked)} className="size-5 accent-indigo-600" />
           Show elapsed time
@@ -249,7 +258,10 @@ export function AssessmentSession({ setId, title, active, mode, hasMockTest = fa
       </div>
       <button type="button" className={primary} onClick={() => {
         if (recovery.action === "retry") void submit();
-        else void load(recovery.action === "restart", true);
+        else if (recovery.action === "restart" && !readyBank && !match) {
+          setStartingRetake(true);
+          setShowSetup(true);
+        } else void load(recovery.action === "restart", true);
       }}>{recovery.action === "retry" ? "Retry submission" : recovery.action === "restart" ? `Start new ${activity}` : `Reload ${activity}`}</button>
     </div>;
   }

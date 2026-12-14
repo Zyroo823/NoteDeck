@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import postgres from "postgres";
-import type { AccountSettings, StudyGuideContent, AiGenerationOutput } from "../src/lib/schemas";
+import type { AccountSettings, GenerationPreferences, StudyGuideContent, AiGenerationOutput } from "../src/lib/schemas";
 import type { StudyChatTurn } from "../src/types/api";
 import type { IssuedAttempt, AssessmentEvidence } from "./assessments";
 import type { GeneratedTest, MockTest } from "./generated-test";
@@ -43,6 +43,9 @@ export interface StudySetRecord {
   pendingAssessment?: IssuedAttempt;
   generatedTest?: GeneratedTest;
   mockTest?: MockTest;
+  practiceQuizVersion?: number;
+  mockQuizVersion?: number;
+  quizPreferences?: GenerationPreferences;
   pendingMockAttempt?: IssuedAttempt;
   pendingMatchAttempt?: IssuedAttempt;
   createdAt: string;
@@ -105,7 +108,9 @@ export interface GenerationJobRecord {
   sourceKind: "text" | "file" | "audio";
   studySource?: StudySource;
   previewResult: AiGenerationOutput | null;
+  quizPreferences?: GenerationPreferences;
   generatedTest?: GeneratedTest;
+  practiceQuizVersion?: number;
   resultSetId: string | null;
   resultGuideId: string | null;
   error: string | null;

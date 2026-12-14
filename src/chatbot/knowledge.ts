@@ -35,7 +35,7 @@ export const assistantFaq = [
   {
     question: "How do I take a practice quiz?",
     topic: /practice|quiz|test mode/i,
-    answer: "Open a set and choose **Test**, or use **Practice Test** in Your Library. Test shows review questions saved with AI-generated material on a scrolling page. Open **Mock Test** in the sidebar or mobile Menu and choose a study set for harder scenarios, one at a time. Completed attempts appear in your study history.",
+    answer: "Open a set and choose **Test**, or use **Practice Test** in Your Library, for 20–30 medium-difficulty review questions. **Mock Test** in the sidebar or mobile Menu gives you 50 very hard situational and identification questions, one at a time. Completed attempts appear in your study history.",
   },
   {
     question: "Where are my saved materials?",

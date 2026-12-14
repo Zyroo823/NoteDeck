@@ -3,6 +3,7 @@ import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 
 export const MAX_UPLOAD_PAGES = 80;
+const PDF_TRANSCRIPTION_BATCH_PAGES = 10;
 const MAX_PPTX_TEXT_BYTES = 4 * 1024 * 1024;
 const MAX_PPTX_ENTRIES = 5_000;
 
@@ -13,19 +14,18 @@ export interface ExtractedSourcePayload {
   pdfFiles: { name: string; base64: string }[];
 }
 
-function stripXmlTags(xml: string): string {
-  return xml
-    .replace(/<a:br\s*\/>/gi, "\n")
-    .replace(/<\/a:p>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+const xmlEntities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function slideText(xml: string): string {
+  const paragraphs = [...xml.matchAll(/<a:p(?:\s[^>]*)?>([\s\S]*?)<\/a:p>/g)].map(match => match[1]);
+  return (paragraphs.length ? paragraphs : [xml]).map(paragraph =>
+    [...paragraph.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>|<a:br\b[^>]*>/g)]
+      .map(([, text]) => text === undefined ? "\n" : text.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);/g, (original, entity: string) => {
+        if (!entity.startsWith("#")) return xmlEntities[entity];
+        const code = entity.startsWith("#x") ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+        return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : original;
+      })).join(""),
+  ).map(text => text.trim()).filter(Boolean).join("\n");
 }
 
 function extractTrailingNumber(filename: string): number {
@@ -72,7 +72,7 @@ async function extractPptxText(buffer: Buffer): Promise<string> {
   }
   const chunks: string[] = [];
   for (const path of [...slidePaths, ...notesPaths]) {
-    const text = stripXmlTags(await readXml(path));
+    const text = slideText(await readXml(path));
     const label = path.startsWith("ppt/slides/") ? "Slide" : "Speaker Notes";
     if (text) chunks.push(`${label} ${extractTrailingNumber(path)}:\n${text}`);
   }
@@ -95,10 +95,13 @@ export async function extractFromUploadedFiles(
       if (pages < 1 || pages > MAX_UPLOAD_PAGES) {
         throw new UploadContentError(`PDFs must have 1 to ${MAX_UPLOAD_PAGES} pages.`);
       }
-      pdfFiles.push({
-        name: file.originalname,
-        base64: file.buffer.toString("base64"),
-      });
+      for (let start = 0; start < pages; start += PDF_TRANSCRIPTION_BATCH_PAGES) {
+        const end = Math.min(start + PDF_TRANSCRIPTION_BATCH_PAGES, pages);
+        const batch = await PDFDocument.create();
+        const copied = await batch.copyPages(pdf, Array.from({ length: end - start }, (_, i) => start + i));
+        for (const page of copied) batch.addPage(page);
+        pdfFiles.push({ name: `${file.originalname} (pages ${start + 1}–${end})`, base64: await batch.saveAsBase64() });
+      }
     } else if (lower.endsWith(".pptx")) {
       const text = await extractPptxText(file.buffer);
       if (text) {

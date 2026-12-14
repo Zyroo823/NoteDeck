@@ -16,7 +16,8 @@ import { startRound, finishRound } from "./server/match-rounds";
 import { startSprintRound, finishSprintRound } from "./server/sprint-rounds";
 import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
 import { readWallet } from "./server/wallet";
-import { mockTestSource } from "./server/generated-test";
+import { assessmentSource, hasCurrentQuizBank, QUIZ_DIFFICULTY_VERSION } from "./server/generated-test";
+import { StudyGenerationError } from "./server/study-generation";
 import {
   cardInputSchema,
   accountSettingsPatchSchema,
@@ -60,7 +61,7 @@ import {
   type UserRecord,
 } from "./server/store";
 import { extractFromUploadedFiles, UploadContentError, type ExtractedSourcePayload } from "./server/extract";
-import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateMockTest, generateStudyMaterials, isGeminiUnavailable } from "./server/ai";
+import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateSavedQuiz, generateStudyMaterials, isGeminiUnavailable } from "./server/ai";
 import { buildAssistantContext } from "./server/assistant-context";
 import { getNotificationInbox, markNotificationsRead } from "./server/notifications";
 import { assistantRequestSchema } from "./src/chatbot/assistant";
@@ -162,8 +163,11 @@ function publicUser(user: UserRecord) {
     avatarId: equipped.avatar, frameId: equipped.frame,
   };
 }
-function publicStudySet({ studySource, chatTurns, pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest, ...set }: StudySetRecord) {
-  return { ...set, hasGeneratedTest: Boolean(generatedTest?.length), hasMockTest: Boolean(mockTest?.length) };
+function publicStudySet(record: StudySetRecord) {
+  const { studySource, chatTurns, pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest,
+    quizPreferences, practiceQuizVersion, mockQuizVersion, ...set } = record;
+  return { ...set, hasGeneratedTest: Boolean(generatedTest?.length), hasMockTest: Boolean(mockTest?.length),
+    practiceQuizReady: hasCurrentQuizBank(record, "test"), mockQuizReady: hasCurrentQuizBank(record, "mock") };
 }
 
 function isLastActiveAdmin(user: UserRecord, users: UserRecord[]): boolean {
@@ -743,7 +747,8 @@ export function createApiApp() {
           canMatch: canPlayMatch(cards),
           sprintEligibility: prepareSprintSet(cards).eligibility,
           canStartTest: Boolean(set.generatedTest?.length),
-          canMockTest: Boolean(set.mockTest?.length || mockTestSource(set, cards).length >= 30),
+          canMockTest: Boolean(set.mockTest?.length || set.studySource?.text.trim() ||
+            cards.some(card => card.term.trim() && card.definition.trim())),
           createdAt: set.createdAt,
           updatedAt: set.updatedAt,
         };
@@ -1410,9 +1415,9 @@ export function createApiApp() {
   }));
   app.post("/api/assessments/:id/submit", assessmentWrite((data, req) => submitAssessment(data, req.params.id, req.body)));
 
-  const mockGenerationInProgress = new Set<string>();
-  app.post("/api/sets/:id/mock-test", requireAuth,
-    rateLimit("generate-mock", 4, "Too many Mock Test requests. Try again in a minute.", (req: AuthedRequest) => req.userId!),
+  const quizGenerationInProgress = new Set<string>();
+  app.post(["/api/sets/:id/mock-test", "/api/sets/:id/practice-test"], requireAuth,
+    rateLimit("generate-quiz-bank", 4, "Too many quiz generation requests. Try again in a minute.", (req: AuthedRequest) => req.userId!),
     route(async (req: AuthedRequest, res) => {
       res.set("Cache-Control", "private, no-store");
       const userId = req.userId!;
@@ -1420,18 +1425,21 @@ export function createApiApp() {
       const initial = openStudyData(userId, req.db!).data;
       const set = initial.studySets.find(s => s.id === setId);
       if (!set) throw new AssessmentError(404, "Study set not found.");
-      if (set.mockTest?.length) { res.json({ ready: true }); return; }
-      const source = mockTestSource(set, initial.cards);
-      if (source.length < 30) throw new AssessmentError(422, "Add more study material before generating a Mock Test.");
-      if (mockGenerationInProgress.has(userId)) {
-        throw new AssessmentError(409, "A Mock Test is already generating. Try again shortly.");
+      const mock = req.path.replace(/\/$/, "").toLowerCase().endsWith("/mock-test");
+      const ready = (record: StudySetRecord) => hasCurrentQuizBank(record, mock ? "mock" : "test");
+      if (ready(set)) { res.json({ ready: true }); return; }
+      const source = assessmentSource(set, initial.cards);
+      if (!source) throw new AssessmentError(422, "Add at least one complete term and definition or readable study notes.");
+      if (quizGenerationInProgress.has(userId)) {
+        throw new AssessmentError(409, "A quiz is already generating. Try again shortly.");
       }
-      mockGenerationInProgress.add(userId);
+      quizGenerationInProgress.add(userId);
       try {
-        const generated = await generateMockTest(source).catch(() => {
-          throw new AssessmentError(502, "Couldn't generate a valid Mock Test. Try again.");
+        const generated = await (mock
+          ? generateSavedQuiz(source, "mock", set.quizPreferences).then(mockTest => ({ mockTest, mockQuizVersion: QUIZ_DIFFICULTY_VERSION }))
+          : generateSavedQuiz(source, "test", set.quizPreferences).then(generatedTest => ({ generatedTest, practiceQuizVersion: QUIZ_DIFFICULTY_VERSION }))).catch(() => {
+          throw new AssessmentError(502, "Couldn't prepare the full quiz from this material. Try again.");
         });
-        if (!generated.length) throw new AssessmentError(422, "This set needs more material for a scenario-based Mock Test.");
 
         for (let pass = 0; ; pass++) {
           const snapshot = await readDb();
@@ -1441,11 +1449,11 @@ export function createApiApp() {
           const { data, save } = openStudyData(userId, snapshot);
           const current = data.studySets.find(s => s.id === setId);
           if (!current) throw new AssessmentError(404, "Study set not found.");
-          if (current.mockTest?.length) { res.json({ ready: true }); return; }
-          if (mockTestSource(current, data.cards) !== source) {
-            throw new AssessmentError(409, "Your study material changed. Generate the Mock Test again.");
+          if (ready(current)) { res.json({ ready: true }); return; }
+          if (assessmentSource(current, data.cards) !== source) {
+            throw new AssessmentError(409, "Your study material changed. Prepare the quiz again.");
           }
-          current.mockTest = generated;
+          Object.assign(current, generated);
           try {
             await save();
           } catch (error) {
@@ -1456,7 +1464,7 @@ export function createApiApp() {
           return;
         }
       } finally {
-        mockGenerationInProgress.delete(userId);
+        quizGenerationInProgress.delete(userId);
       }
     }));
 
@@ -1566,6 +1574,7 @@ export function createApiApp() {
         stepMessage: isFileUpload ? "Reading your file..." : "Reading your notes...",
         sourceKind: (isFileUpload ? "file" : "text") as "file" | "text",
         previewResult: null,
+        quizPreferences: req.generationPreferences,
         resultSetId: null,
         resultGuideId: null,
         error: null,
@@ -1581,16 +1590,17 @@ export function createApiApp() {
       void (async () => {
         try {
           const studySource = await captureStudySource(sourcePayload);
-          const result = await generateStudyMaterials(sourcePayload, req.generationPreferences!, async (stepMessage) => {
+          const result = await generateStudyMaterials(studySource, req.generationPreferences!, async (stepMessage) => {
             if (!await updateGenerationJob(userId, jobId, { stepMessage })) throw new Error("Generation was cancelled.");
           });
           await updateGenerationJob(userId, jobId, {
-            status: "done", stepMessage: "Ready to review", previewResult: result.preview, generatedTest: result.generatedTest, studySource,
+            status: "done", stepMessage: "Ready to review", previewResult: result.preview, generatedTest: result.generatedTest,
+            practiceQuizVersion: QUIZ_DIFFICULTY_VERSION, studySource,
           });
         } catch (error) {
           await updateGenerationJob(userId, jobId, {
             status: "failed", stepMessage: "Failed",
-            error: isGeminiUnavailable(error)
+            error: error instanceof StudyGenerationError ? error.message : isGeminiUnavailable(error)
               ? "Gemini is busy right now. Wait a moment and try again."
               : "Could not generate study material. Check your source and try again.",
           });
@@ -1653,6 +1663,8 @@ export function createApiApp() {
       sourceType: "ai",
       studySource: job.studySource,
       generatedTest: job.generatedTest,
+      practiceQuizVersion: job.practiceQuizVersion,
+      quizPreferences: job.quizPreferences,
       createdAt: now,
       updatedAt: now,
     });

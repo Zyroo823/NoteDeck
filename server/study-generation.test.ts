@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import JSZip from "jszip";
+import { PDFDocument } from "pdf-lib";
+import { extractFromUploadedFiles } from "./extract";
+import { buildQuizBank, collectSourceCards, sourceSections, type AskStudyJson } from "./study-generation";
+
+test("the coverage audit recovers terms in later sections without duplicating cards", async () => {
+  const first = "ATP stores usable chemical energy.";
+  const last = "Stomata regulate gas exchange.";
+  const source = first + "\n" + "Study note. ".repeat(1300) + "\n" + last + "\nATP stores usable chemical energy.";
+  assert.equal(sourceSections(source).join(""), source);
+  const card = (term: string, definition: string, evidence: string) => ({ term, definition, evidence });
+  const ask: AskStudyJson = async (_instruction, data) => {
+    const { section, existingTerms } = data as { section: string; existingTerms?: string[] };
+    if (existingTerms) return { cards: section.includes(last) ? [card("Stomata", "Regulate gas exchange.", last)] : [] };
+    return { cards: section.includes(first) ? [card("ATP", "Stores usable chemical energy.", first)] : [] };
+  };
+  assert.deepEqual((await collectSourceCards(ask, source, "Extract exact source terms.")).map(({ term }) => term), ["ATP", "Stomata"]);
+  await assert.rejects(collectSourceCards(async () => ({
+    cards: [card("Fake term", "Unsupported definition", "This quote is absent.")],
+  }), source, "Extract exact source terms."), /quotation from its source section/);
+});
+
+test("short notes still yield the requested banks with both question styles and no duplicate prompts", async () => {
+  const source = "Stomata are pores that regulate gas exchange in leaves.";
+  const styles: string[] = [];
+  let level = "MEDIUM";
+  const ask: AskStudyJson = async (instruction, data) => {
+    const { studyMaterial, batch } = data as { studyMaterial: string; batch: number };
+    assert.equal(studyMaterial, source);
+    assert(instruction.includes(`Use ${level} difficulty.`));
+    const [, count, style] = instruction.match(/exactly (\d+) distinct multiple-choice (situational|identification)/)!;
+    styles.push(style);
+    return { questions: Array.from({ length: Number(count) }, (_, index) => ({
+      prompt: `Fixture ${style} ${batch}.${index}`, choices: ["Stomata", "Roots", "Stems", "Seeds"],
+      correctIndex: 0, explanation: "The notes identify stomata as pores regulating gas exchange.",
+    })) };
+  };
+  assert.equal((await buildQuizBank(ask, source, "test", { generationLanguage: "source", generationDifficulty: "hard" })).length, 30);
+  level = "VERY HARD";
+  const mock = await buildQuizBank(ask, source, "mock", { generationLanguage: "source", generationDifficulty: "easy" });
+  assert.equal(mock.length, 50);
+  assert.equal(new Set(mock.map(({ prompt }) => prompt)).size, 50);
+  assert.deepEqual(styles, ["situational", "identification", "situational", "situational", "identification", "identification"]);
+  await assert.rejects(buildQuizBank(async () => ({ questions: [] }), source, "mock"));
+});
+
+test("PDF extraction preserves page order across batches and PowerPoint joins formatted text runs", async () => {
+  const pdf = await PDFDocument.create();
+  for (let page = 0; page < 23; page++) pdf.addPage([100 + page, 100]);
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml");
+  zip.file("ppt/presentation.xml", "<p:presentation/>");
+  zip.file("ppt/slides/slide1.xml", "<a:p><a:r><a:t>Cyto</a:t></a:r><a:r><a:t>plasm</a:t></a:r><a:br/><a:r><a:t>ATP &#x2192; ADP</a:t></a:r></a:p>");
+  const extracted = await extractFromUploadedFiles([
+    { originalname: "Notes.pdf", buffer: Buffer.from(await pdf.save()) },
+    { originalname: "Slides.pptx", buffer: await zip.generateAsync({ type: "nodebuffer" }) },
+  ]);
+  const batchPages = await Promise.all(extracted.pdfFiles.map(async ({ base64 }) =>
+    (await PDFDocument.load(base64)).getPages().map(page => page.getWidth())));
+  assert.deepEqual(batchPages.map(pages => pages.length), [10, 10, 3]);
+  assert.deepEqual(batchPages.flat(), Array.from({ length: 23 }, (_, page) => 100 + page));
+  assert.match(extracted.textParts[0], /Cytoplasm\nATP → ADP/);
+});

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS } from "./quizFormat";
 
 export const matchStartSchema = z.strictObject({ setId: z.string().min(1).max(256) });
 export const matchFinishSchema = z.strictObject({ moves: z.array(z.strictObject({ a: z.uuid(), b: z.uuid() })).max(60) });
@@ -57,7 +58,7 @@ export const generationPreferencesSchema = z.strictObject({
 });
 
 export type GenerationPreferences = z.infer<typeof generationPreferencesSchema>;
-export const quizQuestionCountSchema = z.number().int().min(1).max(10);
+export const quizQuestionCountSchema = z.number().int().min(MIN_PRACTICE_QUESTIONS).max(MAX_PRACTICE_QUESTIONS);
 
 export const accountSettingsSchema = z.strictObject({
   theme: z.enum(["system", "light", "dark"]),
@@ -79,7 +80,7 @@ export const defaultAccountSettings: Readonly<AccountSettings> = {
   dailyStudyGoal: 20,
   flashcardShuffle: false,
   flashcardFirstSide: "term",
-  quizQuestionCount: 10,
+  quizQuestionCount: MAX_PRACTICE_QUESTIONS,
   quizTimer: false,
   generationLanguage: "source",
   generationDifficulty: "medium",
@@ -89,7 +90,10 @@ export const accountSettingsPatchSchema = accountSettingsSchema.partial()
   .refine((patch) => Object.values(patch).some((value) => value !== undefined), "Change at least one setting.");
 
 export function resolveAccountSettings(saved?: Partial<AccountSettings>): AccountSettings {
-  return { ...defaultAccountSettings, ...saved };
+  const settings = { ...defaultAccountSettings, ...saved };
+  const count = settings.quizQuestionCount;
+  return { ...settings, quizQuestionCount: quizQuestionCountSchema.safeParse(count).success
+    ? count : defaultAccountSettings.quizQuestionCount };
 }
 
 export const cardInputSchema = z.object({
@@ -127,7 +131,7 @@ export const studyGuideConceptSchema = z.object({
 export const studyGuideContentSchema = z.object({
   summary: z.string().trim().min(1, "Summary is required").max(5000, "Summary is too long"),
   key_concepts: z.array(studyGuideConceptSchema).min(1, "Add at least one key concept"),
-  important_terms: z.array(z.string().trim().min(1).max(200)).max(80),
+  important_terms: z.array(z.string().trim().min(1).max(200)).max(200),
 });
 
 export const updateGuideSchema = z.object({
@@ -137,7 +141,7 @@ export const updateGuideSchema = z.object({
 
 export const aiGenerationOutputSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(160),
-  cards: z.array(cardInputSchema).min(1, "At least one card is required").max(50),
+  cards: z.array(cardInputSchema).min(1, "At least one card is required").max(200),
   study_guide: studyGuideContentSchema,
 });
 
@@ -164,7 +168,7 @@ export const pastedTextSchema = z.object({
 
 export const saveGeneratedResultSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(160),
-  cards: z.array(cardInputSchema).min(1, "Keep at least one flashcard").max(50),
+  cards: z.array(cardInputSchema).min(1, "Keep at least one flashcard").max(200),
   study_guide: studyGuideContentSchema,
 });
 

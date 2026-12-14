@@ -68,7 +68,7 @@ test("the assistant answers Study Points questions without calling Gemini", asyn
   for (const question of ["How can u get points?", "study points", "How do I spend points?"]) {
     const answer = await answerAssistantQuestion(question, null, [], AbortSignal.timeout(500));
     assert.match(answer, /verified Tests and Mock Tests/);
-    assert.match(answer, /45.*80/);
+    assert.match(answer, /45.*100/);
     assert.match(answer, /200/);
     assert.match(answer, /Study profile/);
     assert.equal(answerGuestFaq(question), answer);

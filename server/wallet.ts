@@ -2,7 +2,8 @@ import { cosmeticCatalog, resolveEquipped } from "../src/lib/cosmeticCatalog";
 import { z } from "zod";
 import type { Cosmetic, PointTransaction, StudyProfile } from "../src/types/wallet";
 import type { DatabaseState, QuizAttemptRecord, UserRecord } from "./store";
-import { assessmentPointRewards, DAILY_STUDY_POINT_LIMIT, POINTS_PER_MATCH_PAIR } from "../src/lib/studyPointPolicy";
+import { assessmentPointRewards, legacyMockPointRewards, DAILY_STUDY_POINT_LIMIT, POINTS_PER_MATCH_PAIR } from "../src/lib/studyPointPolicy";
+import { MOCK_QUESTIONS } from "../src/lib/quizFormat";
 
 export type PointTransactionRecord = PointTransaction & { userId: string };
 
@@ -27,7 +28,8 @@ export function rewardAssessment(transactions: PointTransactionRecord[], attempt
 
   const mock = source === "mock-test";
   const kind = source === "match" ? "match_reward" : mock ? "mock_test_reward" : "test_reward";
-  const { completion, accuracy, perfect } = assessmentPointRewards[mock ? "mock" : "test"];
+  const rewards = mock && attempt.total < MOCK_QUESTIONS ? legacyMockPointRewards : assessmentPointRewards[mock ? "mock" : "test"];
+  const { completion, accuracy, perfect } = rewards;
   const fullReward = source === "match" ? attempt.score * POINTS_PER_MATCH_PAIR : completion + Math.floor(attempt.score * accuracy / attempt.total)
     + (attempt.score === attempt.total ? perfect : 0);
   const bankSize = attempt.evidence?.issued.bankSize;

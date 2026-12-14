@@ -429,7 +429,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                       {Object.entries(generationLanguageLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
                   </label>
-                  <label className="block text-sm font-medium">Difficulty
+                  <label className="block text-sm font-medium">Flashcard difficulty
                     <select value={generationDifficulty}
                       className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#141926]"
                       onChange={(event) => {
