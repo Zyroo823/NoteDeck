@@ -17,7 +17,7 @@ import { startSprintRound, finishSprintRound } from "./server/sprint-rounds";
 import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
 import { readWallet } from "./server/wallet";
 import { assessmentSource, hasCurrentQuizBank, QUIZ_DIFFICULTY_VERSION } from "./server/generated-test";
-import { StudyGenerationError } from "./server/study-generation";
+import { QuizBatchError, StudyGenerationError } from "./server/study-generation";
 import {
   cardInputSchema,
   accountSettingsPatchSchema,
@@ -1437,8 +1437,16 @@ export function createApiApp() {
       try {
         const generated = await (mock
           ? generateSavedQuiz(source, "mock", set.quizPreferences).then(mockTest => ({ mockTest, mockQuizVersion: QUIZ_DIFFICULTY_VERSION }))
-          : generateSavedQuiz(source, "test", set.quizPreferences).then(generatedTest => ({ generatedTest, practiceQuizVersion: QUIZ_DIFFICULTY_VERSION }))).catch(() => {
-          throw new AssessmentError(502, "Couldn't prepare the full quiz from this material. Try again.");
+          : generateSavedQuiz(source, "test", set.quizPreferences).then(generatedTest => ({ generatedTest, practiceQuizVersion: QUIZ_DIFFICULTY_VERSION }))).catch((error: unknown) => {
+          const batch = error instanceof QuizBatchError ? error : undefined;
+          const provider = batch?.cause ?? error;
+          const status = (provider as { status?: unknown } | null)?.status;
+          console.warn("Quiz generation failed", {
+            mode: mock ? "mock" : "test", batch: batch?.batch, accepted: batch?.received,
+            requested: batch?.requested, providerStatus: typeof status === "number" ? status : undefined,
+          });
+          if (status === 429 || status === 503) throw new AssessmentError(503, "Gemini is busy or has reached its generation limit. Wait a moment and retry.");
+          throw new AssessmentError(502, "Gemini did not return enough valid questions for the full quiz. Try again.");
         });
 
         for (let pass = 0; ; pass++) {

@@ -46,6 +46,26 @@ test("short notes still yield the requested banks with both question styles and 
   await assert.rejects(buildQuizBank(async () => ({ questions: [] }), source, "mock"));
 });
 
+test("quiz generation keeps valid questions and only asks for the missing slots", async () => {
+  const requests: number[] = [];
+  let nextQuestion = 0;
+  const good = () => ({ prompt: `Question ${++nextQuestion}`, choices: ["A", "B", "C", "D"], correctIndex: 0, explanation: "Supported by the source." });
+  const ask: AskStudyJson = async (instruction, _data, responseSchema) => {
+    const count = Number(instruction.match(/exactly (\d+) distinct/)?.[1]);
+    requests.push(count);
+    assert.equal((responseSchema as { properties: { questions: { minItems: number } } }).properties.questions.minItems, count);
+    if (requests.length === 1) {
+      const first = good();
+      return { questions: [first, first, { ...good(), correctIndex: 8 }, good()] };
+    }
+    return { questions: Array.from({ length: count }, good) };
+  };
+  const result = await buildQuizBank(ask, "One complete term and definition.", "mock");
+  assert.deepEqual(requests, [15, 13, 15, 10, 10]);
+  assert.equal(result.length, 50);
+  assert.equal(result[0].prompt, "Question 1");
+});
+
 test("PDF extraction preserves page order across batches and PowerPoint joins formatted text runs", async () => {
   const pdf = await PDFDocument.create();
   for (let page = 0; page < 23; page++) pdf.addPage([100 + page, 100]);

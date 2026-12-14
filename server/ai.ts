@@ -10,6 +10,7 @@ import type { ExtractedSourcePayload } from "./extract";
 import type { StudySource } from "./store";
 
 const GENERATION_MODEL = "gemini-4-hydrogen";
+const QUIZ_MODEL = "gemini-3.5-flash";
 const FLASH_LITE_MODEL = "gemini-3.5-flash-lite";
 const MAX_SAVED_SOURCE_CHARS = 120_000;
 const CHAT_CONTEXT_CHARS = 32_000;
@@ -55,22 +56,24 @@ export function studyGenerationInstruction({ generationLanguage, generationDiffi
   return `${SYSTEM_INSTRUCTIONS}\n7. ${language}\n8. ${generationDifficultyInstructions[generationDifficulty]}`;
 }
 
-function askStudyJson(): AskStudyJson {
+function askStudyJson(model = GENERATION_MODEL): AskStudyJson {
   const client = getGeminiClient();
-  return async (systemInstruction, data) => {
+  return async (systemInstruction, data, responseJsonSchema) => {
     const request = {
-      model: GENERATION_MODEL,
+      model,
       contents: JSON.stringify(data),
       config: {
         systemInstruction,
         responseMimeType: "application/json",
+        ...(responseJsonSchema ? { responseJsonSchema } : {}),
         maxOutputTokens: 16_000,
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         abortSignal: AbortSignal.timeout(55_000),
       },
     };
     const response = await client.models.generateContent(request).catch((error: unknown) => {
-      if (!isGeminiUnavailable(error)) throw error;
+      const timeout = error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name);
+      if (!timeout && !isGeminiUnavailable(error) && !(error instanceof ApiError && error.status === 429)) throw error;
       return client.models.generateContent({ ...request, model: FLASH_LITE_MODEL,
         config: { ...request.config, abortSignal: AbortSignal.timeout(55_000) } });
     });
@@ -82,7 +85,7 @@ function askStudyJson(): AskStudyJson {
 export function generateSavedQuiz(source: string, mode: "mock", preferences?: GenerationPreferences): Promise<MockTest>;
 export function generateSavedQuiz(source: string, mode: "test", preferences?: GenerationPreferences): Promise<GeneratedTest>;
 export function generateSavedQuiz(source: string, mode: "test" | "mock", preferences?: GenerationPreferences) {
-  return mode === "mock" ? buildQuizBank(askStudyJson(), source, "mock", preferences) : buildQuizBank(askStudyJson(), source, "test", preferences);
+  return mode === "mock" ? buildQuizBank(askStudyJson(QUIZ_MODEL), source, "mock", preferences) : buildQuizBank(askStudyJson(QUIZ_MODEL), source, "test", preferences);
 }
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
