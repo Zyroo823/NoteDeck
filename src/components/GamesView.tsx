@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { PracticeTestView } from "./PracticeTestView";
 import { sprintEligibilityMessage } from "../lib/sprint/eligibility";
 import type { LibrarySetSummary } from "../types/api";
 
@@ -9,7 +8,7 @@ const panel = "overflow-hidden rounded-2xl border border-slate-200 bg-white dark
 const cover = "aspect-[2.4] w-full object-cover";
 type Navigate = (url: string) => void;
 
-function SprintSetPicker({ onNavigate }: { onNavigate: Navigate }) {
+function GameSetPicker({ game, onNavigate }: { game: "sprint" | "match"; onNavigate: Navigate }) {
   const [sets, setSets] = useState<LibrarySetSummary[] | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -29,31 +28,31 @@ function SprintSetPicker({ onNavigate }: { onNavigate: Navigate }) {
   return <section className="max-w-2xl space-y-4">
     <button className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold" onClick={() => onNavigate("/games")}><ArrowLeft size={16} /> Games</button>
     <h1 className="text-3xl font-bold tracking-tight">Choose a set</h1>
-    <p className="text-sm text-slate-600 dark:text-slate-300">Study Sprint needs at least three playable term and definition pairs.</p>
+    <p className="text-sm text-slate-600 dark:text-slate-300">{game === "sprint"
+      ? "Study Sprint needs at least three playable term and definition pairs."
+      : "Match needs at least three cards with distinct terms and definitions."}</p>
     {error ? <div className="space-y-3"><p role="alert">{error}</p><button className={button} onClick={() => error.startsWith("Sign in") ? window.location.reload() : setRetry(retry + 1)}>{error.startsWith("Sign in") ? "Sign in again" : "Try again"}</button></div>
       : !sets ? <p role="status">Loading study sets…</p>
       : !sets.length ? <div className="space-y-3"><p>You haven’t saved a study set yet.</p><button className={button} onClick={() => onNavigate("/sets/new")}>Create a study set</button></div>
       : <ul className={panel + " divide-y divide-slate-200 dark:divide-slate-800"}>{sets.map(set => {
         const path = "/sets/" + encodeURIComponent(set.id);
         const problem = set.sprintEligibility?.problem;
-        const reason = problem === undefined ? "Sprint eligibility is unavailable." : sprintEligibilityMessage(problem);
-        return <li key={set.id}><button disabled={Boolean(reason) && problem !== "long-text"}
-          onClick={() => onNavigate(problem === "long-text" ? path : path + "/sprint")}
+        const reason = game === "match"
+          ? set.canMatch ? null : "Needs at least three distinct term and definition pairs."
+          : problem === undefined ? "Sprint eligibility is unavailable." : sprintEligibilityMessage(problem);
+        const canOpenSet = game === "sprint" && problem === "long-text";
+        return <li key={set.id}><button disabled={Boolean(reason) && !canOpenSet}
+          onClick={() => onNavigate(canOpenSet ? path : path + "/" + game)}
           className="flex w-full items-center justify-between gap-3 p-4 text-left enabled:hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-indigo-500 dark:enabled:hover:bg-slate-800">
           <span className="min-w-0"><strong className="block break-words">{set.title}</strong><span className="mt-1 block text-sm text-slate-600 dark:text-slate-300">
           {set.cardCount} {set.cardCount === 1 ? "card" : "cards"}{reason && " · " + reason}
-          </span></span>{(!reason || problem === "long-text") && <ArrowRight size={18} aria-hidden="true" />}</button></li>;
+          </span></span>{(!reason || canOpenSet) && <ArrowRight size={18} aria-hidden="true" />}</button></li>;
       })}</ul>}
   </section>;
 }
 
 export default function GamesView({ picking, onNavigate }: { picking: "sprint" | "match" | null; onNavigate: Navigate }) {
-  if (picking === "sprint") return <SprintSetPicker onNavigate={onNavigate} />;
-  if (picking === "match") return <div className="max-w-2xl space-y-4">
-    <button className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold" onClick={() => onNavigate("/games")}><ArrowLeft size={16} /> Games</button>
-    <h1 className="text-3xl font-bold tracking-tight">Choose a set</h1>
-    <PracticeTestView mode="match" onNavigate={onNavigate} />
-  </div>;
+  if (picking) return <GameSetPicker game={picking} onNavigate={onNavigate} />;
   return <div className="max-w-4xl space-y-5">
     <h1 className="text-3xl font-bold tracking-tight">Games</h1>
     <div className="grid gap-6 md:grid-cols-2">
