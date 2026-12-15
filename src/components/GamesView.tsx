@@ -60,7 +60,7 @@ export default function GamesView({ picking, onNavigate }: { picking: boolean; o
         </div>
       </section>
       <div className={panel}>
-        <img loading="lazy" src="/match-cover.jpg" alt="" className={cover} />
+        <img loading="lazy" src="/match-gameplay.jpg" alt="Match gameplay with a selected term and its definition tiles" className={cover} />
         <PracticeTestView mode="match" onNavigate={onNavigate} />
       </div>
     </div>
