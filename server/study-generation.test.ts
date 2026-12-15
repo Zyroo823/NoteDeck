@@ -87,11 +87,13 @@ test("PDF extraction preserves page order across batches and PowerPoint joins fo
 test("PowerPoint slide images are extracted in slide order alongside text", async () => {
   const zip = new JSZip();
   zip.file("[Content_Types].xml", "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml");
-  zip.file("ppt/presentation.xml", "<p:presentation/>");
-  zip.file("ppt/slides/slide1.xml", "<a:p><a:r><a:t>Heading</a:t></a:r></a:p>");
-  zip.file("ppt/slides/_rels/slide1.xml.rels", '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>');
+  zip.file("ppt/presentation.xml", '<p:presentation><p:sldIdLst><p:sldId id="257" r:id="second"/><p:sldId id="256" r:id="first"/></p:sldIdLst></p:presentation>');
+  zip.file("ppt/_rels/presentation.xml.rels", '<Relationships><Relationship Id="first" Type="urn:ooxml/slide" Target="slides/slide1.xml"/><Relationship Id="second" Type="urn:ooxml/slide" Target="slides/slide2.xml"/></Relationships>');
+  zip.file("ppt/slides/slide1.xml", "<a:p><a:r><a:t>Summary</a:t></a:r></a:p>");
+  zip.file("ppt/slides/slide2.xml", '<a:p><a:r><a:t>Heading</a:t></a:r></a:p><a:blip r:embed="diagram"/>');
+  zip.file("ppt/slides/_rels/slide2.xml.rels", '<Relationships><Relationship Id="diagram" Type="urn:ooxml/image" Target="../media/image1.png"/><Relationship Id="unused" Type="urn:ooxml/image" Target="../media/unused.emf"/></Relationships>');
   zip.file("ppt/media/image1.png", Buffer.from("fixture image"));
   const result = await extractFromUploadedFiles([{ originalname: "lesson.pptx", buffer: await zip.generateAsync({ type: "nodebuffer" }) }]);
-  assert.match(result.textParts[0], /Heading/);
+  assert.match(result.textParts[0], /Slide 1:\nHeading\n\nSlide 2:\nSummary/);
   assert.deepEqual(result.slideImages, [{ name: "lesson.pptx, slide 1", mimeType: "image/png", base64: Buffer.from("fixture image").toString("base64") }]);
 });

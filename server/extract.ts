@@ -6,6 +6,11 @@ export const MAX_UPLOAD_PAGES = 80;
 const PDF_TRANSCRIPTION_BATCH_PAGES = 10;
 const MAX_PPTX_TEXT_BYTES = 4 * 1024 * 1024;
 const MAX_PPTX_ENTRIES = 5_000;
+const relationshipTag = /<(?:[\w.-]+:)?Relationship\b([^>]+)>/g;
+
+function attribute(xml: string, name: string): string | undefined {
+  return xml.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`))?.[2];
+}
 
 export class UploadContentError extends Error {}
 
@@ -41,7 +46,7 @@ async function extractPptxText(buffer: Buffer, filename: string): Promise<{ text
   if (!zip.file("[Content_Types].xml") || !zip.file("ppt/presentation.xml") || paths.length > MAX_PPTX_ENTRIES) {
     throw new UploadContentError("Invalid or overly complex PowerPoint file.");
   }
-  const slidePaths = paths
+  let slidePaths = paths
     .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
     .sort((a, b) => extractTrailingNumber(a) - extractTrailingNumber(b));
 
@@ -71,18 +76,41 @@ async function extractPptxText(buffer: Buffer, filename: string): Promise<{ text
   if (!types.includes("application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml")) {
     throw new UploadContentError("Invalid PowerPoint file.");
   }
+  const presentation = await readXml("ppt/presentation.xml");
+  const slideIds = [...presentation.matchAll(/<(?:[\w.-]+:)?sldId\b([^>]+)>/g)]
+    .map(match => attribute(match[1], "[\\w.-]+:id"));
+  if (slideIds.length && zip.file("ppt/_rels/presentation.xml.rels")) {
+    const targets = new Map<string, string>();
+    const relationships = await readXml("ppt/_rels/presentation.xml.rels");
+    for (const [, attrs] of relationships.matchAll(relationshipTag)) {
+      const id = attribute(attrs, "Id");
+      const target = attribute(attrs, "Target")?.match(/^(?:\/ppt\/)?(slides\/slide\d+\.xml)$/)?.[1];
+      if (id && target && attribute(attrs, "Type")?.endsWith("/slide")) targets.set(id, `ppt/${target}`);
+    }
+    const ordered = slideIds.map(id => targets.get(id ?? ""));
+    if (new Set(ordered).size !== ordered.length ||
+      !ordered.every((path): path is string => Boolean(path && slidePaths.includes(path)))) {
+      throw new UploadContentError("Could not read the PowerPoint slide order. Export it as a PDF and try again.");
+    }
+    slidePaths = ordered;
+  }
   const chunks: string[] = [];
   const images: NonNullable<ExtractedSourcePayload["slideImages"]> = [];
   let imageBytes = 0;
-  for (const path of slidePaths) {
-    const number = extractTrailingNumber(path);
-    const relationships = zip.file(`ppt/slides/_rels/slide${number}.xml.rels`);
-    if (!relationships) continue;
-    const xml = await readXml(`ppt/slides/_rels/slide${number}.xml.rels`);
-    for (const match of xml.matchAll(/<Relationship\b([^>]+)\/?\s*>/g)) {
-      const attrs = match[1];
-      if (!/\bType=["'][^"']*\/image["']/.test(attrs) || /\bTargetMode=["']External["']/i.test(attrs)) continue;
-      const target = attrs.match(/\bTarget=["'](?:\.\.\/media\/|\/ppt\/media\/)([^"'/\\]+)["']/)?.[1];
+  for (const [index, path] of slidePaths.entries()) {
+    const number = index + 1;
+    const slide = await readXml(path);
+    const text = slideText(slide);
+    if (text) chunks.push(`Slide ${number}:\n${text}`);
+    const relPath = `ppt/slides/_rels/slide${extractTrailingNumber(path)}.xml.rels`;
+    if (!zip.file(relPath)) continue;
+    const embedded = new Set([...slide.matchAll(/<(?:[\w.-]+:)?blip\b([^>]+)>/g)]
+      .map(match => attribute(match[1], "[\\w.-]+:embed")));
+    const xml = await readXml(relPath);
+    for (const [, attrs] of xml.matchAll(relationshipTag)) {
+      if (!embedded.has(attribute(attrs, "Id") ?? "") || !attribute(attrs, "Type")?.endsWith("/image") ||
+        attribute(attrs, "TargetMode")?.toLowerCase() === "external") continue;
+      const target = attribute(attrs, "Target")?.match(/^(?:\.\.\/media\/|\/ppt\/media\/)([^/\\]+)$/)?.[1];
       if (!target) continue;
       const mimeType = /\.png$/i.test(target) ? "image/png" : /\.jpe?g$/i.test(target) ? "image/jpeg" : /\.webp$/i.test(target) ? "image/webp" : null;
       if (!mimeType) throw new UploadContentError("This PowerPoint contains an unsupported slide image. Export the presentation as PDF and try again.");
@@ -98,10 +126,9 @@ async function extractPptxText(buffer: Buffer, filename: string): Promise<{ text
       images.push({ name: `${filename}, slide ${number}`, mimeType, base64: Buffer.concat(parts).toString("base64") });
     }
   }
-  for (const path of [...slidePaths, ...notesPaths]) {
+  for (const path of notesPaths) {
     const text = slideText(await readXml(path));
-    const label = path.startsWith("ppt/slides/") ? "Slide" : "Speaker Notes";
-    if (text) chunks.push(`${label} ${extractTrailingNumber(path)}:\n${text}`);
+    if (text) chunks.push(`Speaker Notes ${extractTrailingNumber(path)}:\n${text}`);
   }
 
   return { text: chunks.join("\n\n").trim(), images };
