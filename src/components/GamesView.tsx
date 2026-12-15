@@ -51,12 +51,12 @@ export default function GamesView({ picking, onNavigate }: { picking: boolean; o
   if (picking) return <SprintSetPicker onNavigate={onNavigate} />;
   return <div className="max-w-4xl space-y-5">
     <h1 className="text-3xl font-bold tracking-tight">Games</h1>
-    <div className="grid items-start gap-6 md:grid-cols-2">
-      <section className={panel}>
+    <div className="grid gap-6 md:grid-cols-2">
+      <section className={`${panel} flex flex-col`}>
         <img loading="lazy" src="/campus-line.webp" alt="Campus Line’s three tracks and ivory shuttle" className={cover} />
-        <div className="space-y-3 p-5"><h2 className="text-xl font-bold">Study Sprint</h2>
+        <div className="flex flex-1 flex-col gap-3 p-5"><h2 className="text-xl font-bold">Study Sprint</h2>
           <p className="text-sm text-slate-600 dark:text-slate-300">Run the Campus Line. Switch tracks, jump hurdles and slide under gantries.</p>
-          <button className={button} onClick={() => onNavigate("/games?game=sprint")}>Choose a set <ArrowRight size={16} /></button>
+          <button className={`${button} mt-auto self-start`} onClick={() => onNavigate("/games?game=sprint")}>Choose a set <ArrowRight size={16} /></button>
         </div>
       </section>
       <div className={panel}>
