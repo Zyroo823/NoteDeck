@@ -1568,7 +1568,7 @@ export function createApiApp() {
         sourcePayload = { textParts: [cleanPlainText(parsedText.data.text)], pdfFiles: [] };
       }
 
-      if (!sourcePayload.textParts.some(Boolean) && !sourcePayload.pdfFiles.length) {
+      if (!sourcePayload.textParts.some(Boolean) && !sourcePayload.pdfFiles.length && !sourcePayload.slideImages?.length) {
         res.status(400).json({ error: "Could not find readable text in the source." });
         return;
       }

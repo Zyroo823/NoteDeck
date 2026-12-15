@@ -83,3 +83,15 @@ test("PDF extraction preserves page order across batches and PowerPoint joins fo
   assert.deepEqual(batchPages.flat(), Array.from({ length: 23 }, (_, page) => 100 + page));
   assert.match(extracted.textParts[0], /Cytoplasm\nATP → ADP/);
 });
+
+test("PowerPoint slide images are extracted in slide order alongside text", async () => {
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml");
+  zip.file("ppt/presentation.xml", "<p:presentation/>");
+  zip.file("ppt/slides/slide1.xml", "<a:p><a:r><a:t>Heading</a:t></a:r></a:p>");
+  zip.file("ppt/slides/_rels/slide1.xml.rels", '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>');
+  zip.file("ppt/media/image1.png", Buffer.from("fixture image"));
+  const result = await extractFromUploadedFiles([{ originalname: "lesson.pptx", buffer: await zip.generateAsync({ type: "nodebuffer" }) }]);
+  assert.match(result.textParts[0], /Heading/);
+  assert.deepEqual(result.slideImages, [{ name: "lesson.pptx, slide 1", mimeType: "image/png", base64: Buffer.from("fixture image").toString("base64") }]);
+});
