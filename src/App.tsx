@@ -305,7 +305,7 @@ export default function App() {
     }
 
     if (pathname === "/games") return <Suspense fallback={<p role="status">Loading games…</p>}>
-      <GamesView picking={parsedUrl.searchParams.get("game") === "sprint"} onNavigate={navigate} />
+      <GamesView picking={parsedUrl.searchParams.get("game") === "sprint" ? "sprint" : parsedUrl.searchParams.get("game") === "match" ? "match" : null} onNavigate={navigate} />
     </Suspense>;
 
     if (pathname === mockTestPath || legacyMockSetId) {

@@ -47,8 +47,13 @@ function SprintSetPicker({ onNavigate }: { onNavigate: Navigate }) {
   </section>;
 }
 
-export default function GamesView({ picking, onNavigate }: { picking: boolean; onNavigate: Navigate }) {
-  if (picking) return <SprintSetPicker onNavigate={onNavigate} />;
+export default function GamesView({ picking, onNavigate }: { picking: "sprint" | "match" | null; onNavigate: Navigate }) {
+  if (picking === "sprint") return <SprintSetPicker onNavigate={onNavigate} />;
+  if (picking === "match") return <div className="max-w-2xl space-y-4">
+    <button className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold" onClick={() => onNavigate("/games")}><ArrowLeft size={16} /> Games</button>
+    <h1 className="text-3xl font-bold tracking-tight">Choose a set</h1>
+    <PracticeTestView mode="match" onNavigate={onNavigate} />
+  </div>;
   return <div className="max-w-4xl space-y-5">
     <h1 className="text-3xl font-bold tracking-tight">Games</h1>
     <div className="grid gap-6 md:grid-cols-2">
@@ -59,10 +64,13 @@ export default function GamesView({ picking, onNavigate }: { picking: boolean; o
           <button className={`${button} mt-auto self-start`} onClick={() => onNavigate("/games?game=sprint")}>Choose a set <ArrowRight size={16} /></button>
         </div>
       </section>
-      <div className={panel}>
+      <section className={`${panel} flex flex-col`}>
         <img loading="lazy" src="/match-gameplay.jpg" alt="Match gameplay with a selected term and its definition tiles" className={cover} />
-        <PracticeTestView mode="match" onNavigate={onNavigate} />
-      </div>
+        <div className="flex flex-1 flex-col gap-3 p-5"><h2 className="text-xl font-bold">Match</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Pair up to six terms with their definitions.</p>
+          <button className={`${button} mt-auto self-start`} onClick={() => onNavigate("/games?game=match")}>Choose a set <ArrowRight size={16} /></button>
+        </div>
+      </section>
     </div>
   </div>;
 }
