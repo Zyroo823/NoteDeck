@@ -6,6 +6,7 @@ import type { LibrarySetSummary } from "../types/api";
 
 const button = "inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#494bd2] px-4 text-sm font-semibold text-white hover:bg-[#4041b8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500";
 const panel = "overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#141926]";
+const cover = "aspect-[2.4] w-full object-cover";
 type Navigate = (url: string) => void;
 
 function SprintSetPicker({ onNavigate }: { onNavigate: Navigate }) {
@@ -52,13 +53,16 @@ export default function GamesView({ picking, onNavigate }: { picking: boolean; o
     <h1 className="text-3xl font-bold tracking-tight">Games</h1>
     <div className="grid items-start gap-6 md:grid-cols-2">
       <section className={panel}>
-        <img loading="lazy" src="/campus-line.webp" alt="Campus Line’s three tracks and ivory shuttle" className="aspect-[2.4] w-full object-cover" />
+        <img loading="lazy" src="/campus-line.webp" alt="Campus Line’s three tracks and ivory shuttle" className={cover} />
         <div className="space-y-3 p-5"><h2 className="text-xl font-bold">Study Sprint</h2>
           <p className="text-sm text-slate-600 dark:text-slate-300">Run the Campus Line. Switch tracks, jump hurdles and slide under gantries.</p>
           <button className={button} onClick={() => onNavigate("/games?game=sprint")}>Choose a set <ArrowRight size={16} /></button>
         </div>
       </section>
-      <PracticeTestView mode="match" onNavigate={onNavigate} />
+      <div className={panel}>
+        <img loading="lazy" src="/match-cover.jpg" alt="" className={cover} />
+        <PracticeTestView mode="match" onNavigate={onNavigate} />
+      </div>
     </div>
   </div>;
 }

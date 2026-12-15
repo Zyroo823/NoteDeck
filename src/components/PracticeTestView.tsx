@@ -15,7 +15,7 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
   const match = mode === "match";
   const label = match ? "Match" : mock ? "Mock Test" : "Practice Test";
   const Icon = mock ? ClipboardList : ClipboardCheck;
-  const Heading = mock || match ? "h1" : "h2";
+  const Heading = mock ? "h1" : "h2";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,14 +42,14 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
   }
 
   return (
-    <section className="max-w-xl space-y-3">
-      <Heading className={`flex items-center gap-2 font-semibold ${mock ? "text-2xl" : "text-lg"}`}>
+    <section className={match ? "space-y-3 p-5" : "max-w-xl space-y-3"}>
+      <Heading className={`flex items-center gap-2 ${match ? "text-xl font-bold" : mock ? "text-2xl font-semibold" : "text-lg font-semibold"}`}>
         {!match && <Icon aria-hidden="true" className="size-5 text-[#5B6CFA]" />}
         {label}
       </Heading>
       {match && <p className="text-sm text-slate-600 dark:text-slate-300">Pair up to six terms with their definitions. Choose a study set to play.</p>}
       {mock && <p className="text-sm text-slate-600 dark:text-slate-400">Choose a set for 50 very hard situational and identification questions, one at a time.</p>}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]">
+      <div className={match ? undefined : "rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]"}>
         {error ? (
           <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>
         ) : !eligible ? (
