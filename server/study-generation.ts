@@ -62,10 +62,19 @@ const coverageReply = z.strictObject({
   cards: z.array(cardInputSchema.extend({ evidence: z.string().trim().min(3).max(600) })).max(200),
 });
 
-async function checked<T>(ask: AskStudyJson, instruction: string, data: object, validate: (value: unknown) => T): Promise<T> {
+async function checked<T>(ask: AskStudyJson, instruction: string, data: object, validate: (value: unknown) => T, schema: z.ZodType<T>): Promise<T> {
+  const { $schema: _dialect, ...responseSchema } = z.toJSONSchema(schema, {
+    override: ({ jsonSchema }) => {
+      // Gemini limits the size of its schema grammar. Zod enforces lengths after generation.
+      delete jsonSchema.minLength;
+      delete jsonSchema.maxLength;
+      delete jsonSchema.minItems;
+      delete jsonSchema.maxItems;
+    },
+  });
   for (let pass = 0; ; pass++) {
     try {
-      const answer = await ask(pass ? instruction + " The previous response missed a validation requirement. Review the requested count, evidence, and JSON shape before answering." : instruction, data);
+      const answer = await ask(pass ? instruction + " The previous response missed a validation requirement. Review the requested count, evidence, and JSON shape before answering." : instruction, data, responseSchema);
       return validate(answer);
     } catch (error) {
       if (pass >= 1) throw error;
@@ -85,12 +94,12 @@ export async function collectSourceCards(ask: AskStudyJson, source: string, inst
       if (cards.some(({ evidence }) => !normalizedSection.includes(comparable(evidence)))) {
         throw new Error("Flashcard evidence must be a quotation from its source section.");
       }
-      return cards;
+      return { cards };
     };
     const format = "Return only JSON {cards:[{term,definition,evidence}]}. Copy evidence as a short verbatim quote from this section; it must support the card. Terms may be translated but evidence must stay in the source language.";
-    const first = await checked(ask, `${instruction} Inventory this entire section, including the end. Make one card for each distinct taught term, named concept, acronym, process, formula or labeled glossary entry. ${format}`, { section }, parse);
-    const missing = await checked(ask, `${instruction} Audit this section against the listed cards. Check headings, definitions, lists, tables, examples and final lines for additional concepts or keywords the cards missed. Return only missing cards, or an empty cards array if complete. ${format}`,
-      { section, existingTerms: first.map(({ term }) => term) }, parse);
+    const { cards: first } = await checked(ask, `${instruction} Inventory this entire section, including the end. Make one card for each distinct taught term, named concept, acronym, process, formula or labeled glossary entry. ${format}`, { section }, parse, coverageReply);
+    const { cards: missing } = await checked(ask, `${instruction} Audit this section against the listed cards. Check headings, definitions, lists, tables, examples and final lines for additional concepts or keywords the cards missed. Return only missing cards, or an empty cards array if complete. ${format}`,
+      { section, existingTerms: first.map(({ term }) => term) }, parse, coverageReply);
     return [...first, ...missing];
   };
 
@@ -167,7 +176,7 @@ export async function buildStudyMaterials(ask: AskStudyJson, source: string, pre
   const guide = z.strictObject({ title: z.string().trim().min(1).max(160), study_guide: studyGuideContentSchema });
   const [summary, generatedTest] = await Promise.all([
     checked(ask, `${sourceRules} ${languageInstruction(preferences.generationLanguage)} Return only JSON {title,study_guide:{summary,key_concepts:[{heading,bullets}],important_terms:[]}}. Organize the extracted terms into a concise study guide.`, { studyMaterial: material },
-      (value) => guide.parse(value)),
+      (value) => guide.parse(value), guide),
     buildQuizBank(ask, material, "test", preferences),
   ]);
   const preview = aiGenerationOutputSchema.parse({

@@ -42,8 +42,7 @@ Follow these strict rules:
 2. Use ONLY facts present in the provided source material. Do not invent facts or bring in outside claims.
 3. Include each distinct taught term or keyword supported by this section, even if it appears only once. Never pad with duplicates.
 4. Keep each term concise and each definition clear in 1 to 2 sentences.
-5. Produce a study guide with a clear summary, key_concepts (each with heading and bullet points), and important_terms.
-6. Cover the whole section, including headings, tables, examples, acronyms, glossary entries and its final paragraphs.`;
+5. Cover the whole section, including headings, tables, examples, acronyms, glossary entries and its final paragraphs.`;
 
 const generationDifficultyInstructions = {
   easy: "Explain key ideas simply and emphasize direct recall and recognition in the flashcards.",
@@ -53,8 +52,8 @@ const generationDifficultyInstructions = {
 
 export function studyGenerationInstruction({ generationLanguage, generationDifficulty }: GenerationPreferences) {
   const language = generationLanguage === "source" ? "Use the source language for the study material." :
-    `Write the flashcards, study guide, title and Test in ${generationLanguageLabels[generationLanguage]}. Preserve relevant names and terms.`;
-  return `${SYSTEM_INSTRUCTIONS}\n7. ${language}\n8. ${generationDifficultyInstructions[generationDifficulty]}`;
+    `Write the flashcards in ${generationLanguageLabels[generationLanguage]}. Preserve relevant names and terms.`;
+  return `${SYSTEM_INSTRUCTIONS}\n6. ${language}\n7. ${generationDifficultyInstructions[generationDifficulty]}`;
 }
 
 function askStudyJson(model = GENERATION_MODEL): AskStudyJson {
