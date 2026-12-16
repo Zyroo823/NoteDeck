@@ -203,15 +203,16 @@ test("document coverage keeps short definitions and related terms and records ev
     return { units: inputs.map((cards, index) => ({
       number: index + 1, topic: "Database",
       cards: review.inventory ? index === 2 ? [{ term: "DATE", definition: "Stores a calendar date, such as 2026-11-25.", evidence: "Date | 2026-11-25" }] : [] : cards,
-      unexplained: index === 1 ? ["Eloquent", "Acronym"] : [],
+      unexplained: index === 1 ? ["Eloquent", "Acronym"] : index === 2 ? ["JOINs"] : [],
     })) };
   }, [{ name: "Deck", kind: "slide", units: inputs.map((cards, index) => ({
-    number: index + 1, text: cards.map(card => card.evidence).join("\n") + (index === 2 ? " | 2026-11-25" : ""),
+    number: index + 1, text: cards.map(card => card.evidence).join("\n") + (index === 2 ? " | 2026-11-25\nJOINs allow you to retrieve related information from multiple tables." : ""),
   })) }], "Extract explained concepts.");
   assert.deepEqual(result.cards.map(card => card.term), ["ELOQUENT ORM!", "Eloquent", "Eloquent ORM Model", "TIME",
-    "Migration", "Migration Rollback", "Other", "GET", "DATE"]);
+    "Migration", "Migration Rollback", "Other", "GET", "DATE", "JOINs"]);
   assert.equal(result.cards[0].definition, definition + " It uses PHP classes.");
   assert.equal(result.coverage.returnedCards, 16);
+  assert.equal(result.coverage.recoveredFromSource, 1);
   const skipped = result.coverage.files[0].skipped!;
   assert.deepEqual(skipped.map(({ term, reason }) => [term, reason]), [
     ["Eloquent ORM", "exact duplicate"], ["Overview", "empty definition"], ["PDO", "placeholder definition"],
@@ -219,5 +220,5 @@ test("document coverage keeps short definitions and related terms and records ev
     ["Unknown technique", "placeholder definition"], ["Acronym", "no source explanation"], ["DATE", "definition repeats term"],
   ]);
   assert.deepEqual(result.coverage.files[0].noCards, [2]);
-  assert.equal(result.coverage.files[0].groups[0].cards, 9);
+  assert.equal(result.coverage.files[0].groups[0].cards, 10);
 });

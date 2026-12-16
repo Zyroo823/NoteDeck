@@ -180,6 +180,7 @@ export async function collectDocumentCards(ask: AskStudyJson, documents: StudyDo
   const files: StudyCoverage["files"] = [];
   let groupId = 0;
   let returnedCards = 0;
+  let recoveredFromSource = 0;
   const rules = `${instruction} Read every numbered unit in order, including the last line and speaker notes. Read each table row separately and use the command's surrounding steps or code to explain what it does in the example. Copy exact source text from that unit as evidence for each definition. Use the document's heading as topic when present and carry the prior topic forward otherwise. Include each requested unit number exactly once. In unexplained, list only short study terms that the unit names without giving any explanation or demonstrating use anywhere in that unit. Exclude headings, decorative text, full sentences, exercise instructions, and code snippets from that list. Use empty arrays where appropriate.`;
 
   async function inventory(units: StudyDocument["units"], previousTopic: string): Promise<DocumentInventory> {
@@ -195,11 +196,12 @@ export async function collectDocumentCards(ask: AskStudyJson, documents: StudyDo
     }
     try {
       const { units: first } = await checked(ask, rules, { units, previousTopic }, parse, documentReply, true);
-      const { units: audit } = await checked(ask, `${rules} Audit the inventory against the full text. Check each individual table row and each demonstrated command, class and method for a missing card. Revisit unexplained and weak terms for any source example or usage. Return only new or corrected cards and newly identified unexplained terms, keeping the same numbered units.`,
-        { units, previousTopic, inventory: first.map(({ number, cards, unexplained }) => ({
+      const { units: audit } = await checked(ask, `${rules} Audit the inventory against the full text. Check each individual table row, command, and code name in the inventory hints for a missing card. Explain code names that the example demonstrates even if the slide gives no prose definition. Revisit unexplained and weak terms for any source example or usage. Return only new or corrected cards and newly identified unexplained terms, keeping the same numbered units.`,
+        { units, previousTopic, inventory: first.map(({ number, cards, unexplained }, index) => ({
           number,
           terms: cards.filter(({ term, definition }) => !definitionProblem(term, definition)).map(({ term }) => term),
           weakTerms: cards.filter(({ term, definition }) => definitionProblem(term, definition)).map(({ term }) => term),
+          codeNames: [...new Set(units[index].text.match(/\b\w+::\w+(?=\s*\()|(?<![\w.])@\w+(?=\s*\(|\s*$)|\$\w+(?=\s*=\s*\[)/gm) ?? [])],
           unexplained,
         })) },
         parse, documentReply, true);
@@ -256,7 +258,7 @@ export async function collectDocumentCards(ask: AskStudyJson, documents: StudyDo
       } catch (error) {
         throw new StudyGenerationError(`Could not verify full coverage for ${document.name}, ${document.kind}s ${first}–${last}. Try again or upload a clearer copy.`, { cause: error });
       }
-      for (const { number } of units) {
+      for (const { number, text } of units) {
         const entry = results.get(number);
         let group = file.groups.at(-1);
         const topic = entry?.topic || group?.topic || "Untitled section";
@@ -277,7 +279,20 @@ export async function collectDocumentCards(ask: AskStudyJson, documents: StudyDo
           }
         }
         const unexplained = new Map(entry?.unexplained.map(term => [termKey(term), term]));
-        for (const term of unexplained.values()) file.skipped!.push({ unit: number, term, reason: "no source explanation" });
+        for (const [key, term] of unexplained) {
+          if (terms.has(key)) continue;
+          const prefix = `${comparable(term)} `;
+          const definition = text.split("\n").map(line => line.trim()).find(line => {
+            const normalized = comparable(line);
+            return normalized.startsWith(prefix) &&
+              /^(?:(?:is|are) (?:a|an|the)|allows?|lets?|provides?|refers to|means) \S/u.test(normalized.slice(prefix.length));
+          });
+          if (definition && !addGeneratedCard(terms, { term, definition, sourceGroup: group.id, unit: number, fileIndex })) {
+            recoveredFromSource++;
+          } else {
+            file.skipped!.push({ unit: number, term, reason: "no source explanation" });
+          }
+        }
         const kept = terms.size - before;
         group.cards += kept;
         if (!kept) {
@@ -296,7 +311,7 @@ export async function collectDocumentCards(ask: AskStudyJson, documents: StudyDo
     const checkedFiles = files.map(file => `${file.name} (${file.count} ${file.kind}s)`).join(", ");
     throw new StudyGenerationError(`No concepts with usable definitions were found after checking ${checkedFiles}.`);
   }
-  return { cards, coverage: { totalCards: cards.length, returnedCards, files } };
+  return { cards, coverage: { totalCards: cards.length, returnedCards, recoveredFromSource, files } };
 }
 
 export async function buildQuizBank(ask: AskStudyJson, source: PracticeCard[], mode: "test", preferences?: GenerationPreferences): Promise<z.infer<typeof generatedTestSchema>>;

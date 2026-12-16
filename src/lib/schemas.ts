@@ -146,6 +146,7 @@ export type SkippedCardReason = z.infer<typeof skippedCardReason>;
 const coverageSchema = z.object({
   totalCards: z.number().int().nonnegative(),
   returnedCards: z.number().int().nonnegative().optional(),
+  recoveredFromSource: z.number().int().nonnegative().optional(),
   skippedWithoutDefinition: z.number().int().nonnegative().optional(),
   skippedDuplicates: z.number().int().nonnegative().optional(),
   possibleDuplicates: z.array(z.tuple([z.string(), z.string()])).max(10).optional(),
