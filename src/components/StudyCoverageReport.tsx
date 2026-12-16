@@ -14,10 +14,14 @@ export function StudyCoverageReport({ coverage, cards, onRegenerate }: {
   for (const { sourceGroup } of cards) {
     if (sourceGroup !== undefined) groupCounts.set(sourceGroup, (groupCounts.get(sourceGroup) ?? 0) + 1);
   }
+  const skipped = coverage.returnedCards === undefined
+    ? (coverage.skippedWithoutDefinition ?? 0) + (coverage.skippedDuplicates ?? 0)
+    : coverage.files.reduce((count, file) => count + (file.skipped?.length ?? 0), 0);
   return <details className="rounded-xl border border-slate-200 p-4 text-sm dark:border-slate-700">
-    <summary className="cursor-pointer font-semibold">Source coverage · {cards.length} flashcards
-      {Boolean(coverage.skippedWithoutDefinition) && ` · ${coverage.skippedWithoutDefinition} skipped (no usable definition)`}
+    <summary className="cursor-pointer font-semibold">Source coverage · {cards.length} {cards.length === 1 ? "card" : "cards"}
+      {(coverage.returnedCards !== undefined || skipped > 0) && ` · ${skipped} skipped`}
     </summary>
+    {coverage.returnedCards !== undefined && <p className="mt-3">{coverage.returnedCards} card candidates returned by AI.</p>}
     {Boolean(coverage.skippedDuplicates) && <p className="mt-3">{coverage.skippedDuplicates} duplicate candidates removed.</p>}
     {Boolean(coverage.possibleDuplicates?.length) && <p className="mt-3">
       Similar terms kept for review (up to 10) · {coverage.possibleDuplicates?.map(pair => pair.join(" / ")).join(", ")}
@@ -34,6 +38,14 @@ export function StudyCoverageReport({ coverage, cards, onRegenerate }: {
       </ul>
       {file.noCards.length > 0 && <p>No cards from {file.kind}s {file.noCards.join(", ")}.</p>}
       {file.duplicatesOnly.length > 0 && <p>Only repeated or skipped terms from {file.kind}s {file.duplicatesOnly.join(", ")}.</p>}
+      {Boolean(file.skipped?.length) && <details>
+        <summary className="cursor-pointer font-medium">Skipped terms ({file.skipped?.length})</summary>
+        <ul className="list-disc pl-5">
+          {file.skipped?.map(({ unit, term, reason }, index) => <li key={index}>
+            {term || "Untitled candidate"} · {file.kind} {unit} · {reason === "no source explanation" ? "AI found no explanation or example" : reason}
+          </li>)}
+        </ul>
+      </details>}
     </section>)}
     {onRegenerate && <div className="mt-4">
       <button type="button" onClick={onRegenerate} className="font-semibold text-indigo-600 underline dark:text-indigo-300">Regenerate as a new set</button>

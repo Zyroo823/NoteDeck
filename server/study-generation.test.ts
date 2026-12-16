@@ -160,6 +160,7 @@ test("document coverage keeps more than 200 terms and reports blank and duplicat
     return { units: units.map(({ number, text }) => ({
       number,
       topic: number <= 30 ? "Foundations" : "Examples",
+      unexplained: [],
       cards: inventory ? [] : text.split("\n").map(line => {
         const [term, definition] = line.split(": ");
         return { term, evidence: line, definition };
@@ -183,24 +184,40 @@ test("document coverage keeps more than 200 terms and reports blank and duplicat
   assert.deepEqual(coverage.files[0].duplicatesOnly, [46]);
 });
 
-test("document coverage counts only supported definitions and drops repeated terms", async () => {
+test("document coverage keeps short definitions and related terms and records every rejected candidate", async () => {
   const definition = "Maps database records to PHP objects.";
   const candidates = (pairs: [string, string][]) => pairs.map(([term, definition]) => ({ term, definition, evidence: `${term}: ${definition}`.trim() }));
   const batches = [
-    candidates([["Eloquent ORM", definition], ["Eloquent", definition], ["ELOQUENT ORM!", definition],
-      ["Eloquent ORM Model", "Represents a single table in the database."]]),
+    [...candidates([["Eloquent ORM", definition], ["Eloquent", definition],
+      ["ELOQUENT ORM!", definition + " It uses PHP classes."], ["Eloquent ORM Model", "Represents a single table in the database."],
+      ["TIME", "Time of day"], ["Migration", "Changes the database schema."],
+      ["Migration Rollback", "Changes the database schema."], ["Other", "Not defined by a fixed schema."]]),
+      { term: "GET", definition: "Retrieve data", evidence: "GET" }],
     candidates([["Overview", ""], ["PDO", "N/A"], ["Laravel", "Named in the SOURCE without an explanation."],
       ["Database Transactions", "Database Transactions."], ["Unknown technique", "Not defined in the notes."]]),
   ];
-  const result = await collectDocumentCards(async (_instruction, data) => ({
-    units: batches.map((cards, index) => ({ number: index + 1, topic: "Database", cards: "inventory" in data ? [] : cards })),
-  }), [{ name: "Deck", kind: "slide", units: batches.map((cards, index) => ({
-    number: index + 1, text: cards.map(card => card.evidence).join("\n"),
+  const inputs = [...batches, candidates([["DATE", "Date"]])];
+  const result = await collectDocumentCards(async (_instruction, data) => {
+    const review = data as { inventory?: { weakTerms: string[] }[] };
+    if (review.inventory) assert.deepEqual(review.inventory[2].weakTerms, ["DATE"]);
+    return { units: inputs.map((cards, index) => ({
+      number: index + 1, topic: "Database",
+      cards: review.inventory ? index === 2 ? [{ term: "DATE", definition: "Stores a calendar date, such as 2026-11-25.", evidence: "Date | 2026-11-25" }] : [] : cards,
+      unexplained: index === 1 ? ["Eloquent", "Acronym"] : [],
+    })) };
+  }, [{ name: "Deck", kind: "slide", units: inputs.map((cards, index) => ({
+    number: index + 1, text: cards.map(card => card.evidence).join("\n") + (index === 2 ? " | 2026-11-25" : ""),
   })) }], "Extract explained concepts.");
-  assert.deepEqual(result.cards.map(card => card.term), ["Eloquent ORM", "Eloquent ORM Model"]);
-  assert.equal(result.coverage.skippedWithoutDefinition, 5);
-  assert.equal(result.coverage.skippedDuplicates, 2);
-  assert.deepEqual(result.coverage.possibleDuplicates, [["Eloquent ORM", "Eloquent ORM Model"]]);
+  assert.deepEqual(result.cards.map(card => card.term), ["ELOQUENT ORM!", "Eloquent", "Eloquent ORM Model", "TIME",
+    "Migration", "Migration Rollback", "Other", "GET", "DATE"]);
+  assert.equal(result.cards[0].definition, definition + " It uses PHP classes.");
+  assert.equal(result.coverage.returnedCards, 16);
+  const skipped = result.coverage.files[0].skipped!;
+  assert.deepEqual(skipped.map(({ term, reason }) => [term, reason]), [
+    ["Eloquent ORM", "exact duplicate"], ["Overview", "empty definition"], ["PDO", "placeholder definition"],
+    ["Laravel", "placeholder definition"], ["Database Transactions", "definition repeats term"],
+    ["Unknown technique", "placeholder definition"], ["Acronym", "no source explanation"], ["DATE", "definition repeats term"],
+  ]);
   assert.deepEqual(result.coverage.files[0].noCards, [2]);
-  assert.equal(result.coverage.files[0].groups[0].cards, 2);
+  assert.equal(result.coverage.files[0].groups[0].cards, 9);
 });

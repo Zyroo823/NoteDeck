@@ -140,8 +140,12 @@ export const updateGuideSchema = z.object({
   content: studyGuideContentSchema,
 });
 
+const skippedCardReason = z.enum(["empty term", "empty definition", "placeholder definition", "definition repeats term", "exact duplicate", "no source explanation"]);
+export type SkippedCardReason = z.infer<typeof skippedCardReason>;
+
 const coverageSchema = z.object({
   totalCards: z.number().int().nonnegative(),
+  returnedCards: z.number().int().nonnegative().optional(),
   skippedWithoutDefinition: z.number().int().nonnegative().optional(),
   skippedDuplicates: z.number().int().nonnegative().optional(),
   possibleDuplicates: z.array(z.tuple([z.string(), z.string()])).max(10).optional(),
@@ -158,6 +162,12 @@ const coverageSchema = z.object({
     })),
     noCards: z.array(z.number().int().positive()),
     duplicatesOnly: z.array(z.number().int().positive()),
+    skipped: z.array(z.object({
+      unit: z.number().int().positive(),
+      term: z.string(),
+      definition: z.string().optional(),
+      reason: skippedCardReason,
+    })).optional(),
   })),
 });
 

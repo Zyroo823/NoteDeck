@@ -1765,7 +1765,7 @@ export function createApiApp() {
     const submittedCards = parsed.data.cards ?? job.previewResult?.cards ?? [];
     const validCards = new Map<string, (typeof submittedCards)[number]>();
     for (const card of submittedCards) {
-      if (addGeneratedCard(validCards, card) !== "kept") {
+      if (addGeneratedCard(validCards, card)) {
         res.status(400).json({ error: "Every flashcard needs a meaningful definition and a unique term. Edit or remove incomplete or repeated cards, or generate again." });
         return;
       }
