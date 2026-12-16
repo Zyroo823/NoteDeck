@@ -590,6 +590,56 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
     assert.equal(exported.assessments.length, 1);
   });
 
+  await t.test("Mock Test preparation recovers from a Gemini timeout and a Flash-Lite overload", async (context) => {
+    const learner = await signup("MockFallback");
+    const cards = Array.from({ length: 12 }, (_, index) => ({
+      term: `Term ${index + 1}`, definition: `Definition ${index + 1}`,
+    }));
+    const created = await request("/sets", learner, "POST", { title: "Mock Test flashcards", cards });
+    assert.equal(created.status, 201);
+    const { set } = await created.json();
+
+    const previousKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = "mock-test-fixture-key";
+    context.after(() => {
+      if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = previousKey;
+    });
+    const fetch = globalThis.fetch;
+    const models: string[] = [];
+    let question = 0;
+    context.mock.method(globalThis, "fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.hostname !== "generativelanguage.googleapis.com") return fetch(input, init);
+      const model = url.pathname.split("/").at(-1)!.split(":")[0];
+      models.push(model);
+      if (model === "gemini-3.5-flash") throw new DOMException("Request timed out", "AbortError");
+      if (model !== "gemini-3.5-flash-lite") {
+        return Response.json({ error: { code: 404, status: "NOT_FOUND", message: "Model unavailable" } }, { status: 404 });
+      }
+      if (models.length === 2) {
+        return Response.json({ error: { code: 503, status: "UNAVAILABLE", message: "Model overloaded" } }, { status: 503 });
+      }
+      const { generationConfig } = JSON.parse(String(init?.body));
+      const count = generationConfig.responseJsonSchema.properties.questions.minItems;
+      const questions = Array.from({ length: count }, () => ({
+        prompt: `Question ${++question}`, choices: ["A", "B", "C", "D"],
+        correctIndex: 0, explanation: "Supported by the source.",
+      }));
+      return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ questions }) }] } }] });
+    });
+
+    const prepared = await request(`/sets/${set.id}/mock-test`, learner, "POST");
+    const preparation = await prepared.json();
+    assert.equal(prepared.status, 201, preparation.error);
+    assert.equal(preparation.ready, true);
+    const issued = await request("/assessments", learner, "POST", { setId: set.id, mode: "mock", format: "expanded" });
+    assert.equal(issued.status, 201);
+    const view: AttemptView = await issued.json();
+    assert.equal(view.questions.length, 50);
+    assert.deepEqual(models, ["gemini-3.5-flash", ...Array(5).fill("gemini-3.5-flash-lite")]);
+  });
+
   await t.test("short quizzes keep their issued questions and award the correct fraction of full points", async () => {
     const learner = await signup("ShortQuiz");
     const id = await createSet(learner);

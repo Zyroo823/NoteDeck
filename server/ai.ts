@@ -11,7 +11,6 @@ import type { StudySource } from "./store";
 
 const GENERATION_MODEL = "gemini-4-hydrogen";
 const QUIZ_MODEL = "gemini-3.5-flash";
-const QUIZ_BACKUP_MODEL = "gemini-2.5-flash";
 const FLASH_LITE_MODEL = "gemini-3.5-flash-lite";
 const MAX_SAVED_SOURCE_CHARS = 120_000;
 const CHAT_CONTEXT_CHARS = 32_000;
@@ -58,21 +57,24 @@ export function studyGenerationInstruction({ generationLanguage, generationDiffi
 
 function askStudyJson(model = GENERATION_MODEL): AskStudyJson {
   const client = getGeminiClient();
-  const models = model === QUIZ_MODEL ? [model, QUIZ_BACKUP_MODEL, FLASH_LITE_MODEL] : [model, FLASH_LITE_MODEL];
+  const models = [model, FLASH_LITE_MODEL];
+  const quiz = model === QUIZ_MODEL;
   let preferred = model;
   return async (systemInstruction, data, responseJsonSchema) => {
     let lastError: unknown;
     for (const candidate of [preferred, ...models.filter(name => name !== preferred)]) {
-      const backup = candidate === QUIZ_BACKUP_MODEL;
       try {
         const response = await client.models.generateContent({
           model: candidate,
           contents: JSON.stringify(data),
           config: {
             systemInstruction, responseMimeType: "application/json", maxOutputTokens: 16_000,
-            ...(responseJsonSchema && !backup ? { responseJsonSchema } : {}),
-            thinkingConfig: backup ? { thinkingBudget: 0 } : { thinkingLevel: ThinkingLevel.LOW },
-            abortSignal: AbortSignal.timeout(model === QUIZ_MODEL ? 30_000 : 55_000),
+            ...(responseJsonSchema ? { responseJsonSchema } : {}),
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            abortSignal: AbortSignal.timeout(quiz ? 30_000 : 55_000),
+            ...(quiz && candidate === FLASH_LITE_MODEL ? {
+              httpOptions: { retryOptions: { attempts: 2, initialDelay: 1, httpStatusCodes: [503] } },
+            } : {}),
           },
         });
         if (response.candidates?.[0]?.finishReason !== FinishReason.STOP) throw new Error("Incomplete study material.");
@@ -81,7 +83,9 @@ function askStudyJson(model = GENERATION_MODEL): AskStudyJson {
         return output;
       } catch (error) {
         const timeout = error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name);
-        if (!timeout && !isGeminiUnavailable(error) && !(error instanceof ApiError && error.status === 429)) throw error;
+        const canTryAnotherModel = error instanceof ApiError &&
+          (error.status === 429 || (quiz && error.status === 404));
+        if (!timeout && !isGeminiUnavailable(error) && !canTryAnotherModel) throw error;
         lastError = error;
       }
     }
