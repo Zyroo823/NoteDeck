@@ -80,7 +80,7 @@ export const defaultAccountSettings: Readonly<AccountSettings> = {
   dailyStudyGoal: 20,
   flashcardShuffle: false,
   flashcardFirstSide: "term",
-  quizQuestionCount: MAX_PRACTICE_QUESTIONS,
+  quizQuestionCount: 10,
   quizTimer: false,
   generationLanguage: "source",
   generationDifficulty: "medium",

@@ -148,7 +148,7 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
 
     for (const invalid of [{}, { theme: "solar" }, { reduceMotion: "yes" }, { textSize: "tiny" },
       { userId: other.id, theme: "light" }, { dailyStudyGoal: 4 }, { dailyStudyGoal: 201 }, { flashcardFirstSide: "back" },
-      { quizQuestionCount: 11 }, { quizTimer: "yes" }, { generationLanguage: "unknown" }, { generationDifficulty: "extreme" }]) {
+      { quizQuestionCount: 0 }, { quizTimer: "yes" }, { generationLanguage: "unknown" }, { generationDifficulty: "extreme" }]) {
       const response = await request("/settings", owner.cookie, "PATCH", invalid);
       assert.equal(response.status, 400);
       assert.equal((await response.json()).error.code, "invalid_request");

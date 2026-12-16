@@ -17,8 +17,8 @@ import { startSprintRound, finishSprintRound } from "./server/sprint-rounds";
 import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
 import { readWallet } from "./server/wallet";
 import { closeGroupMock, groupMockMaterial, groupMockView, parseGroupMockAction, updateGroupMock } from "./server/group-mock";
-import { assessmentSource, hasCurrentQuizBank, identificationTermCount, QUIZ_DIFFICULTY_VERSION, type MockTest } from "./server/generated-test";
-import { MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES } from "./src/lib/quizFormat";
+import { assessmentSource, hasCurrentQuizBank, identificationTermCount, PRACTICE_QUIZ_VERSION, QUIZ_DIFFICULTY_VERSION, type MockTest } from "./server/generated-test";
+import { MAX_PRACTICE_QUESTIONS, MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES, practiceCards } from "./src/lib/quizFormat";
 import { addGeneratedCard, QuizBatchError, StudyGenerationError } from "./server/study-generation";
 import {
   cardInputSchema,
@@ -170,6 +170,11 @@ function publicStudySet(record: StudySetRecord) {
     practiceQuizReady: hasCurrentQuizBank(record, "test"), mockQuizReady: hasCurrentQuizBank(record, "mock"),
     readyMockTypes: MOCK_TEST_TYPES.filter(type => hasCurrentQuizBank(record, "mock", type)),
     pendingMockType: activeMockTestType(pendingMockAttempt) };
+}
+
+function invalidatePracticeQuiz(set: StudySetRecord) {
+  if (set.practiceQuizVersion === PRACTICE_QUIZ_VERSION) delete set.generatedTest;
+  delete set.practiceQuizVersion;
 }
 
 function isLastActiveAdmin(user: UserRecord, users: UserRecord[]): boolean {
@@ -744,7 +749,7 @@ export function createApiApp() {
           cardCount: cards.length,
           canMatch: canPlayMatch(cards),
           sprintEligibility: prepareSprintSet(cards).eligibility,
-          canStartTest: Boolean(set.generatedTest?.length),
+          canStartTest: practiceCards(cards).length > 0,
           canMockTest: Boolean(set.mockTest?.length || set.mockTestVariants?.identification || set.mockTestVariants?.situational || set.studySource?.text.trim() ||
             cards.some(card => card.term.trim() && card.definition.trim())),
           createdAt: set.createdAt,
@@ -1158,6 +1163,7 @@ export function createApiApp() {
       masteryStatus: "new" as const,
     }));
     db.cards.push(...updatedCards);
+    invalidatePracticeQuiz(set);
     await save();
 
     res.json({ set: publicStudySet(set), cards: updatedCards });
@@ -1319,6 +1325,7 @@ export function createApiApp() {
     };
 
     db.cards.push(newCard);
+    invalidatePracticeQuiz(set);
     set.updatedAt = new Date().toISOString();
     await save();
 
@@ -1345,6 +1352,7 @@ export function createApiApp() {
       return;
     }
 
+    invalidatePracticeQuiz(parentSet);
     card.term = cleanPlainText(parsed.data.term);
     card.definition = cleanPlainText(parsed.data.definition);
     parentSet.updatedAt = new Date().toISOString();
@@ -1369,6 +1377,7 @@ export function createApiApp() {
     }
 
     db.cards.splice(cardIdx, 1);
+    invalidatePracticeQuiz(parentSet);
     parentSet.updatedAt = new Date().toISOString();
     await save();
 
@@ -1524,8 +1533,13 @@ export function createApiApp() {
       if (type === "identification" && identificationTermCount(set, initial.cards) < MIN_IDENTIFICATION_TERMS) {
         throw new AssessmentError(422, `All Identification requires at least ${MIN_IDENTIFICATION_TERMS} distinct flashcard terms with definitions.`);
       }
-      const source = assessmentSource(set, initial.cards);
-      if (!source) throw new AssessmentError(422, "Add at least one complete term and definition or readable study notes.");
+      const currentCards = (cards: typeof initial.cards) => practiceCards(cards.filter(card => card.setId === setId));
+      const sourceFor = (record: StudySetRecord, cards: typeof initial.cards) => mock ? assessmentSource(record, cards) :
+        currentCards(cards).map(({ term, definition }) => JSON.stringify({ term, definition })).join("\n");
+      const source = sourceFor(set, initial.cards);
+      if (!source) throw new AssessmentError(422, mock
+        ? "Add at least one complete term and definition or readable study notes."
+        : "Add at least one flashcard with a term and definition.");
       if (quizGenerationInProgress.has(userId)) {
         throw new AssessmentError(409, "A quiz is already generating. Try again shortly.");
       }
@@ -1533,7 +1547,8 @@ export function createApiApp() {
       try {
         const generated = await (mock
           ? generateSavedQuiz(source, "mock", set.quizPreferences, type).then(mockTest => ({ mockTest, mockQuizVersion: QUIZ_DIFFICULTY_VERSION }))
-          : generateSavedQuiz(source, "test", set.quizPreferences).then(generatedTest => ({ generatedTest, practiceQuizVersion: QUIZ_DIFFICULTY_VERSION })))
+          : generateSavedQuiz(source, "test", set.quizPreferences, Math.min(MAX_PRACTICE_QUESTIONS, currentCards(initial.cards).length))
+            .then(generatedTest => ({ generatedTest, practiceQuizVersion: PRACTICE_QUIZ_VERSION })))
           .catch(error => quizGenerationFailure(error, mock ? "mock" : "test"));
 
         for (let pass = 0; ; pass++) {
@@ -1545,7 +1560,7 @@ export function createApiApp() {
           const current = data.studySets.find(s => s.id === setId);
           if (!current) throw new AssessmentError(404, "Study set not found.");
           if (ready(current)) { res.json({ ready: true }); return; }
-          if (assessmentSource(current, data.cards) !== source) {
+          if (sourceFor(current, data.cards) !== source) {
             throw new AssessmentError(409, "Your study material changed. Prepare the quiz again.");
           }
           if ("mockTest" in generated && type !== "mixed") {
@@ -1687,7 +1702,7 @@ export function createApiApp() {
           const result = await generateStudyMaterials(studySource, req.generationPreferences!, onStage, documents);
           await updateGenerationJob(userId, jobId, {
             status: "done", stepMessage: "Ready to review", previewResult: result.preview, generatedTest: result.generatedTest,
-            practiceQuizVersion: result.generatedTest ? QUIZ_DIFFICULTY_VERSION : undefined, studySource,
+            practiceQuizVersion: result.generatedTest ? PRACTICE_QUIZ_VERSION : undefined, studySource,
           });
         } catch (error) {
           await updateGenerationJob(userId, jobId, {
@@ -1769,8 +1784,8 @@ export function createApiApp() {
       sourceType: "ai",
       studySource: job.studySource,
       coverage: job.previewResult?.coverage,
-      generatedTest: job.generatedTest,
-      practiceQuizVersion: job.practiceQuizVersion,
+      generatedTest: parsed.data.cards ? undefined : job.generatedTest,
+      practiceQuizVersion: parsed.data.cards ? undefined : job.practiceQuizVersion,
       quizPreferences: job.quizPreferences,
       createdAt: now,
       updatedAt: now,

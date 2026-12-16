@@ -7,6 +7,7 @@ import { AssessmentSession } from "@/src/components/TestMode";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import type { StudySetDetail } from "@/src/types/api";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
+import { practiceCards } from "@/src/lib/quizFormat";
 import { StudyCoverageReport, studyTopicHeadings } from "./StudyCoverageReport";
 
 interface StudySetViewProps {
@@ -166,6 +167,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
         prev
           ? {
               ...prev,
+              set: { ...prev.set, updatedAt: new Date().toISOString(), practiceQuizReady: false },
               cards: prev.cards.map((c) => (c.id === cardId ? data.card! : c)),
             }
           : prev
@@ -200,7 +202,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
         return;
       }
       setDetail((prev) =>
-        prev ? { ...prev, cards: [...prev.cards, data.card!] } : prev
+        prev ? { ...prev, set: { ...prev.set, updatedAt: new Date().toISOString(), practiceQuizReady: false }, cards: [...prev.cards, data.card!] } : prev
       );
       setNewTerm("");
       setNewDef("");
@@ -224,7 +226,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
       }
       setDetail((prev) =>
         prev
-          ? { ...prev, cards: prev.cards.filter((c) => c.id !== deleteCardTarget.id) }
+          ? { ...prev, set: { ...prev.set, updatedAt: new Date().toISOString(), practiceQuizReady: false }, cards: prev.cards.filter((c) => c.id !== deleteCardTarget.id) }
           : prev
       );
       setDeleteCardTarget(null);
@@ -361,17 +363,11 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
           <p role="status">Loading study preferences…</p>)}
       </div>
       <div id="study-panel-test" role="tabpanel" aria-labelledby="study-tab-test" hidden={mode !== "test"}>
-        {detail.set.hasGeneratedTest ? (
-          preferences ? <AssessmentSession setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
+        {preferences ? <AssessmentSession key={detail.set.updatedAt} setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
             readyBank={detail.set.practiceQuizReady}
+            practiceCardCount={practiceCards(detail.cards).length}
             preferences={preferences} onAttemptSaved={() => { void loadSet(true); }} /> :
-            <p role="status">Loading study preferences…</p>
-        ) : (
-          <section aria-label="Test unavailable" className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
-            <h2 className="font-semibold">No Test saved with this set</h2>
-            <p className="mt-2 max-w-prose text-sm text-slate-600 dark:text-slate-400">Choose “Generate with AI” and save the study material to create a new set with a Test.</p>
-          </section>
-        )}
+            <p role="status">Loading study preferences…</p>}
       </div>
       <div id="study-panel-chat" role="tabpanel" aria-labelledby="study-tab-chat" hidden={mode !== "chat"}>
         {mode === "chat" && <StudyChat key={setId} setId={setId} title={detail.set.title} />}

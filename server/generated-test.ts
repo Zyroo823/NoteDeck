@@ -34,6 +34,7 @@ export const mockTestSchema = z.array(mockQuestionSchema).length(MOCK_QUESTIONS)
 export type MockTest = z.infer<typeof mockTestSchema>;
 
 export const QUIZ_DIFFICULTY_VERSION = 1;
+export const PRACTICE_QUIZ_VERSION = 2;
 
 export function mockBank(set: StudySetRecord, type: MockTestType) {
   return type === "mixed" ? { questions: set.mockTest, version: set.mockQuizVersion } : set.mockTestVariants?.[type];
@@ -46,7 +47,7 @@ export function hasCurrentQuizBank(set: StudySetRecord, mode: "test" | "mock", t
   }
   const practiceCount = set.generatedTest?.length ?? 0;
   return practiceCount >= MIN_PRACTICE_QUESTIONS && practiceCount <= MAX_PRACTICE_QUESTIONS &&
-    set.practiceQuizVersion === QUIZ_DIFFICULTY_VERSION;
+    set.practiceQuizVersion === PRACTICE_QUIZ_VERSION;
 }
 
 function completeCards(set: StudySetRecord, cards: CardRecord[]) {

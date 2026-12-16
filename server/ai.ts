@@ -96,9 +96,10 @@ function askStudyJson(model = GENERATION_MODEL): AskStudyJson {
 }
 
 export function generateSavedQuiz(source: string, mode: "mock", preferences?: GenerationPreferences, type?: MockTestType): Promise<MockTest>;
-export function generateSavedQuiz(source: string, mode: "test", preferences?: GenerationPreferences): Promise<GeneratedTest>;
-export function generateSavedQuiz(source: string, mode: "test" | "mock", preferences?: GenerationPreferences, type?: MockTestType) {
-  return mode === "mock" ? buildQuizBank(askStudyJson(QUIZ_MODEL), source, "mock", preferences, type) : buildQuizBank(askStudyJson(QUIZ_MODEL), source, "test", preferences);
+export function generateSavedQuiz(source: string, mode: "test", preferences: GenerationPreferences | undefined, count: number): Promise<GeneratedTest>;
+export function generateSavedQuiz(source: string, mode: "test" | "mock", preferences?: GenerationPreferences, option?: MockTestType | number) {
+  return mode === "mock" ? buildQuizBank(askStudyJson(QUIZ_MODEL), source, "mock", preferences, typeof option === "string" ? option : undefined) :
+    buildQuizBank(askStudyJson(QUIZ_MODEL), source, "test", preferences, typeof option === "number" ? option : 1);
 }
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;

@@ -55,10 +55,11 @@ function QuizClock({ startedAt }: { startedAt: string }) {
 }
 
 export function AssessmentSession({ setId, title, active, mode, readyBank = false, mockConfig,
-  preferences = defaultAccountSettings, onAttemptSaved }: {
+  preferences = defaultAccountSettings, onAttemptSaved, practiceCardCount = MAX_PRACTICE_QUESTIONS }: {
   setId: string; title: string; active: boolean; mode: AssessmentMode; readyBank?: boolean; onAttemptSaved: () => void;
   mockConfig?: { readyMockTypes?: MockTestType[]; pendingMockType?: MockTestType; identificationTermCount?: number };
   preferences?: Pick<AccountSettings, "quizQuestionCount" | "quizTimer">;
+  practiceCardCount?: number;
 }) {
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -70,7 +71,9 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const [mockType, setMockType] = useState(mockConfig?.pendingMockType ?? "mixed");
   const [generatingMock, setGeneratingMock] = useState(false);
   const [generationError, setGenerationError] = useState("");
-  const [questionCount, setQuestionCount] = useState(preferences.quizQuestionCount);
+  const maxPracticeQuestions = Math.min(MAX_PRACTICE_QUESTIONS, practiceCardCount);
+  const [requestedCount, setQuestionCount] = useState(preferences.quizQuestionCount);
+  const questionCount = Math.min(requestedCount, maxPracticeQuestions);
   const [showTimer, setShowTimer] = useState(preferences.quizTimer);
   const [showSetup, setShowSetup] = useState(() => mode !== "match" && !rememberedAttempt(setId, mode));
   const [startingRetake, setStartingRetake] = useState(false);
@@ -118,7 +121,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       const canRestart = !startFresh && (status === 404 || status === 410);
       setRecovery({
         message: error instanceof AttemptRequestError ? error.message : "Couldn't load the activity. Check your connection and try again.",
-        action: mode === "mock" && status === 409 ? "refresh" : canRestart || startFresh ? "restart" : "load",
+        action: status === 409 ? "refresh" : canRestart || startFresh ? "restart" : "load",
       });
       focusNext.current = true;
     } finally {
@@ -212,10 +215,11 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   if (!mock && needsGeneration) {
     return <section className={panel} aria-label={`${activity} setup`}>
       <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity}</h2>
-      <p className={`mt-1 max-w-prose text-sm ${muted}`}>Prepare a medium-difficulty Practice Test with 20–30 questions from your saved study material.</p>
-      <p className={`mt-2 max-w-prose text-sm ${muted}`}>AI uses this set's saved notes or flashcards to generate the questions.</p>
+      <p className={`mt-1 max-w-prose text-sm ${muted}`}>{maxPracticeQuestions
+        ? `Prepare up to ${maxPracticeQuestions} medium-difficulty questions from your current flashcards.`
+        : "Add a flashcard with a term and definition to prepare a test."}</p>
       {generationError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{generationError}</p>}
-      <button type="button" className={`mt-4 ${primary}`} disabled={generatingMock} onClick={() => { void generate(); }}>
+      <button type="button" className={`mt-4 ${primary}`} disabled={generatingMock || !maxPracticeQuestions} onClick={() => { void generate(); }}>
         {generatingMock ? "Generating…" : generationError ? "Retry generation" : `Prepare ${activity}`}
       </button>
       {generatingMock && <p role="status" className={`mt-3 text-sm ${muted}`}>Creating and checking questions. This can take a few minutes.</p>}
@@ -227,7 +231,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity} options</h2>
       <p className={`mt-1 text-sm ${muted}`}>
         {mock ? `Very hard · ${MOCK_QUESTIONS} multiple-choice questions · Up to 100 Study Points.` :
-          "Medium · 20–30 questions · Up to 45 Study Points. Shorter quizzes earn proportionally fewer points."}
+          "Medium · Up to 45 Study Points. Shorter quizzes earn proportionally fewer points."}
         {" "}An unfinished quiz resumes with its original questions.
       </p>
       <form className="mt-3 max-w-xs space-y-2" onSubmit={(event) => {
@@ -256,7 +260,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
           Questions
           <select value={questionCount} onChange={(event) => setQuestionCount(Number(event.target.value))}
             className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#0B0E17]">
-            {Array.from({ length: MAX_PRACTICE_QUESTIONS - MIN_PRACTICE_QUESTIONS + 1 }, (_, index) => index + MIN_PRACTICE_QUESTIONS)
+            {Array.from({ length: maxPracticeQuestions - MIN_PRACTICE_QUESTIONS + 1 }, (_, index) => index + MIN_PRACTICE_QUESTIONS)
               .map((count) => <option key={count} value={count}>{count}</option>)}
           </select>
         </label>}
@@ -264,7 +268,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
           <input type="checkbox" checked={showTimer} onChange={(event) => setShowTimer(event.target.checked)} className="size-5 accent-indigo-600" />
           Show elapsed time
         </label>
-        <button className={primary} type="submit" disabled={generatingMock || needsMoreTerms}>
+        <button className={primary} type="submit" disabled={generatingMock || needsMoreTerms || (!mock && !maxPracticeQuestions)}>
           {generatingMock ? "Generating…" : needsGeneration ? generationError ? "Retry generation" : `Prepare ${activity}` : pendingMockType ? `Resume ${activity}` : `Start ${activity}`}
         </button>
         {generatingMock && <p role="status" className={`text-sm ${muted}`}>Creating and checking questions.</p>}

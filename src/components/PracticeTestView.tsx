@@ -58,11 +58,11 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
           <>
             <p className="text-sm text-slate-600 dark:text-slate-300">{match ? "Add at least three cards with distinct terms and definitions to play Match." : mock
               ? "Add study notes or flashcards to a set before generating a Mock Test."
-              : "Save study material with “Generate with AI” to create a Test."}</p>
-            {(match || mock) && <button type="button" onClick={() => onNavigate("/sets/new")}
+              : "Add at least one flashcard with a term and definition to prepare a Practice Test."}</p>
+            <button type="button" onClick={() => onNavigate("/sets/new")}
               className="mt-2 min-h-11 rounded-lg text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300">
               Create a flashcard set
-            </button>}
+            </button>
           </>
         ) : (
           <form onSubmit={startTest} className="space-y-4">

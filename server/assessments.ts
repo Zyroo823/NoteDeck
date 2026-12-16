@@ -5,7 +5,7 @@ import type { CardRecord, QuizAttemptRecord, StudySetRecord } from "./store";
 import type { openStudyData } from "./study-data";
 import { hasCurrentQuizBank, mockBank, type GeneratedTest, type MockTest } from "./generated-test";
 import { pointsEarnedForAttempt, rewardAssessment, type PointTransactionRecord } from "./wallet";
-import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MOCK_QUESTIONS, MOCK_TEST_TYPES, type MockTestType } from "../src/lib/quizFormat";
+import { MAX_PRACTICE_QUESTIONS, MOCK_QUESTIONS, MOCK_TEST_TYPES, type MockTestType } from "../src/lib/quizFormat";
 
 type StudyData = ReturnType<typeof openStudyData>["data"];
 const pendingAttemptFields = { test: "pendingAssessment", mock: "pendingMockAttempt", match: "pendingMatchAttempt" } as const;
@@ -84,13 +84,13 @@ export function startAssessment(data: StudyData, body: unknown) {
     }
     return { view: attemptView(set.id, pending), created: false };
   }
-  const expanded = mock ? generated?.length === MOCK_QUESTIONS : (generated?.length ?? 0) >= MIN_PRACTICE_QUESTIONS;
+  const expanded = mock ? generated?.length === MOCK_QUESTIONS : hasCurrentQuizBank(set, "test");
   if (!generated?.length || (input.data.format === "expanded" && !hasCurrentQuizBank(set, mock ? "mock" : "test", type))) throw new AssessmentError(409, mock
     ? "Prepare the 50-question Mock Test for this set first."
     : "This set has no generated Test in the new format. Prepare its Practice Test first.");
   const requested = input.data.questionCount;
-  if (!mock && requested !== undefined && (expanded ? requested < MIN_PRACTICE_QUESTIONS : requested > 10)) {
-    throw new AssessmentError(400, expanded ? "Choose between 20 and 30 Practice Test questions." : "Prepare the expanded Practice Test first.");
+  if (!mock && requested !== undefined && (expanded ? requested > generated.length : requested > 10)) {
+    throw new AssessmentError(400, expanded ? `Choose up to ${generated.length} Practice Test questions.` : "Prepare the updated Practice Test first.");
   }
   const count = mock && expanded ? MOCK_QUESTIONS : requested ?? generated.length;
   // Keep the existing order for full quizzes. Short quizzes use a sample of the saved bank.
@@ -100,7 +100,7 @@ export function startAssessment(data: StudyData, body: unknown) {
     id: randomUUID(), version: 1, startedAt: new Date().toISOString(),
     source, ...(mock ? { mockTestType: type } : {}),
     questions: shortened ? shuffled(issuedQuestions).slice(0, count) : issuedQuestions,
-    ...(shortened ? { bankSize: issuedQuestions.length } : {}),
+    ...(!mock && expanded ? { bankSize: MAX_PRACTICE_QUESTIONS } : shortened ? { bankSize: issuedQuestions.length } : {}),
   };
   set[field] = issued;
   return { view: attemptView(set.id, issued), created: true };

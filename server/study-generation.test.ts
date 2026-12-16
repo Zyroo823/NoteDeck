@@ -39,12 +39,12 @@ test("short notes still yield the requested banks with both question styles and 
       correctIndex: 0, explanation: "The notes identify stomata as pores regulating gas exchange.",
     })) };
   };
-  assert.equal((await buildQuizBank(ask, source, "test", { generationLanguage: "source", generationDifficulty: "hard" })).length, 30);
+  assert.equal((await buildQuizBank(ask, source, "test", { generationLanguage: "source", generationDifficulty: "hard" }, 1)).length, 1);
   level = "VERY HARD";
   const mock = await buildQuizBank(ask, source, "mock", { generationLanguage: "source", generationDifficulty: "easy" });
   assert.equal(mock.length, 50);
   assert.equal(new Set(mock.map(({ prompt }) => prompt)).size, 50);
-  assert.deepEqual(styles, ["situational", "identification", "situational", "situational", "identification", "identification"]);
+  assert.deepEqual(styles, ["situational", "situational", "situational", "identification", "identification"]);
   for (const type of ["identification", "situational"] as const) {
     styles.length = 0;
     const bank = await buildQuizBank(ask, source, "mock", undefined, type);

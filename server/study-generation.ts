@@ -4,7 +4,7 @@ import {
   aiGenerationOutputSchema, cardInputSchema, generationLanguageLabels, studyGuideContentSchema,
   type GenerationPreferences, type StudyCoverage, type CardInput,
 } from "../src/lib/schemas";
-import { MAX_PRACTICE_QUESTIONS, type MockTestType } from "../src/lib/quizFormat";
+import { MAX_PRACTICE_QUESTIONS, practiceCards, type MockTestType } from "../src/lib/quizFormat";
 import { cleanPlainText } from "../src/lib/studyLogic";
 import { comparable, generatedTestSchema, mockQuestionSchema, mockTestSchema, quizQuestionSchema } from "./generated-test";
 
@@ -282,13 +282,15 @@ export async function collectDocumentCards(ask: AskStudyJson, documents: StudyDo
   return { cards, coverage: { totalCards: cards.length, skippedWithoutDefinition, skippedDuplicates, possibleDuplicates, files } };
 }
 
-export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "test", preferences?: GenerationPreferences): Promise<z.infer<typeof generatedTestSchema>>;
+export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "test", preferences: GenerationPreferences | undefined, count: number): Promise<z.infer<typeof generatedTestSchema>>;
 export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "mock", preferences?: GenerationPreferences, type?: MockTestType): Promise<z.infer<typeof mockTestSchema>>;
-export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "test" | "mock", preferences?: GenerationPreferences, type: MockTestType = "mixed") {
+export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "test" | "mock", preferences?: GenerationPreferences, option: MockTestType | number = "mixed") {
   const mock = mode === "mock";
   type Item = z.infer<typeof mockQuestionSchema>;
   const questions: Item[] = [];
-  const batches = mock ? [15, 15, 10, 10] : [MAX_PRACTICE_QUESTIONS / 2, MAX_PRACTICE_QUESTIONS / 2];
+  const type = typeof option === "string" ? option : "mixed";
+  const total = typeof option === "number" ? option : MAX_PRACTICE_QUESTIONS;
+  const batches = mock ? [15, 15, 10, 10] : [Math.min(15, total), Math.max(0, total - 15)].filter(Boolean);
   const prompts = new Set<string>();
   const language = languageInstruction(preferences?.generationLanguage ?? "source");
   const difficulty = mock ? mockDifficulty : practiceDifficulty;
@@ -307,7 +309,7 @@ export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "te
         const value = await ask(
           `${sourceRules} ${language} ${difficulty} Write exactly ${remaining} distinct multiple-choice ${kind}.
 ${type === "identification" ? "Every answer choice must name a term or concept. Spread correct answers across the concepts in the source and use a different clue each time a concept recurs. Do not ask which action to take." : ""}
-For short sets, revisit concepts from different angles with new contexts and examples, without merely rewording prior questions or introducing new facts. Use hypothetical situations when helpful.
+${mock ? "For short sets, revisit concepts from different angles with new contexts and examples, without merely rewording prior questions or introducing new facts." : "Base each question on the supplied flashcards and cover different terms where possible. Use the saved definitions."} Use hypothetical situations when helpful.
 Use four distinct plausible choices and one correct answer. Never use all or none of the above. Return only JSON {questions:[{prompt,choices,correctIndex,explanation}]}. correctIndex is zero-based. Explain the correct answer using the source and its text, never a choice letter.`,
           { studyMaterial: source, previousPrompts: questions.map(({ prompt }) => prompt), batch: index + 1 },
           quizResponseSchema(remaining),
@@ -343,7 +345,7 @@ export async function buildStudyMaterials(ask: AskStudyJson, source: string, pre
   const guide = z.strictObject({ title: z.string().trim().min(1).max(160), study_guide: studyGuideContentSchema });
   const summaryRequest = checked(ask, `${sourceRules} ${languageInstruction(preferences.generationLanguage)} Return only JSON {title,study_guide:{summary,key_concepts:[{heading,bullets}],important_terms:[]}}. Organize the extracted terms into a concise study guide.`, { studyMaterial: material },
     (value) => guide.parse(value), guide);
-  const quizRequest = buildQuizBank(ask, material, "test", preferences);
+  const quizRequest = buildQuizBank(ask, material, "test", preferences, Math.min(MAX_PRACTICE_QUESTIONS, practiceCards(cards).length));
   const [summary, generatedTest] = extracted ? await Promise.all([
     summaryRequest.catch(() => ({
       title: documents![0].name.replace(/\.[^.]+$/, "").slice(0, 160) || "Uploaded study material",
