@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { defaultAccountSettings, settingsProfileUpdateSchema } from "../src/lib/schemas";
 import { studyGenerationInstruction } from "./ai";
@@ -12,7 +13,7 @@ test("AI generation keeps source grounding with the requested language and diffi
   assert.match(source, /Use the source language/);
   assert.match(source, /comprehension and simple comparisons/);
   const filipino = studyGenerationInstruction({ generationLanguage: "fil", generationDifficulty: "hard" });
-  assert.match(filipino, /Test in Filipino/);
+  assert.match(filipino, /Write the flashcards in Filipino/);
   assert.match(filipino, /application, comparison and inference grounded in the source/);
   assert.match(filipino, /Use ONLY facts present in the provided source material/);
 });
@@ -73,6 +74,63 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
       assert.match((await response.json()).error, /output language and generation difficulty/);
     }
     assert.equal((await readDb()).generationJobs.length, 0);
+  });
+
+  await t.test("generation accepts an account beyond the old daily cap and reports a provider 429", async (t) => {
+    const db = await readDb();
+    const now = new Date().toISOString();
+    for (let i = 0; i < 5; i++) {
+      db.generationJobs.push({ id: `earlier-job-${i}`, userId: owner.id, sourceKind: "text", status: "done",
+        previewResult: null, stepMessage: "", resultSetId: null, resultGuideId: null, error: null, createdAt: now, updatedAt: now });
+    }
+    await writeDb(db);
+    const previousKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = "fixture-gemini-key";
+    t.after(() => {
+      if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = previousKey;
+    });
+    const fetch = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      String(input).startsWith(origin) ? fetch(input, init) : Response.json({
+        error: { status: "RESOURCE_EXHAUSTED", code: 429, message: "Provider quota exhausted" },
+      }, { status: 429 }));
+    const me = await (await request("/auth/me", owner.cookie)).json();
+    assert.equal(me.generationsUsedToday, undefined);
+    assert.equal(me.dailyGenerationLimit, undefined);
+    const response = await request("/generate", owner.cookie, "POST", { text: "A primary key uniquely identifies a row in a table." });
+    assert.equal(response.status, 202);
+    const { jobId } = await response.json();
+    for (let i = 0; i < 50; i++) {
+      const { job } = await (await request(`/generate/${jobId}`, owner.cookie)).json();
+      if (job.status === "failed") {
+        assert.match(job.error, /try again in a moment/i);
+        return;
+      }
+      await delay(20);
+    }
+    assert.fail("The mocked generation did not finish.");
+  });
+
+  await t.test("an old generation preview cannot save placeholder cards", async () => {
+    const db = await readDb();
+    const job = db.generationJobs.find(job => job.id === "earlier-job-0")!;
+    const study_guide = { summary: "Database notes.", key_concepts: [{ heading: "Keys", bullets: ["Keys identify rows."] }], important_terms: ["Primary key"] };
+    job.previewResult = { title: "Database", study_guide,
+      cards: [{ term: "Primary key", definition: "Named in the source without an explanation." }] };
+    await writeDb(db);
+    const payload = { title: job.previewResult.title, study_guide };
+    const rejected = await request(`/generate/${job.id}/save`, owner.cookie, "POST", payload);
+    assert.equal(rejected.status, 400);
+    assert.match((await rejected.json()).error, /meaningful definition/);
+    assert.equal((await readDb()).cards.length, 0);
+    const corrected = await request(`/generate/${job.id}/save`, owner.cookie, "POST", {
+      ...payload, cards: [{ term: "Primary key", definition: "Uniquely identifies a row in a table." }],
+    });
+    assert.equal(corrected.status, 201);
+    const { setId } = await corrected.json();
+    assert.equal((await readDb()).cards.find(card => card.setId === setId)?.definition, "Uniquely identifies a row in a table.");
+    assert.equal((await request(`/sets/${setId}`, owner.cookie, "DELETE")).status, 200);
   });
 
   await t.test("settings work for existing accounts and reject unauthorized or invalid updates", async () => {

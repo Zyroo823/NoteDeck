@@ -110,7 +110,7 @@ Local development uses `.data/db.json` when `DATABASE_URL` is absent. That direc
 
 The app stores the existing data model in a private JSONB record. Writes compare the stored revision so a concurrent request cannot overwrite a newer update. A write conflict returns HTTP 409 and can be retried.
 
-Generation accepts up to two PDFs or PowerPoint files per request, up to 25 MB per file. Uploaded files are processed in page or slide order and get a source coverage report. For Word documents, paste the text or export to PDF. `DAILY_GENERATION_LIMIT` defaults to five generations per account per day.
+Generation accepts up to two PDFs or PowerPoint files per request, up to 25 MB per file. Uploaded files are processed in page or slide order and get a source coverage report. For Word documents, paste the text or export to PDF. Short-term request throttling and Gemini's own limits still apply.
 
 ## Privacy and legal status
 

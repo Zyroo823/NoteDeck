@@ -142,6 +142,9 @@ export const updateGuideSchema = z.object({
 
 const coverageSchema = z.object({
   totalCards: z.number().int().nonnegative(),
+  skippedWithoutDefinition: z.number().int().nonnegative().optional(),
+  skippedDuplicates: z.number().int().nonnegative().optional(),
+  possibleDuplicates: z.array(z.tuple([z.string(), z.string()])).max(10).optional(),
   files: z.array(z.object({
     name: z.string(),
     kind: z.enum(["page", "slide"]),

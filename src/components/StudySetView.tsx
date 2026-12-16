@@ -15,6 +15,7 @@ interface StudySetViewProps {
   mode: "flashcards" | "test" | "chat";
   preferences?: AccountSettings;
   onNavigate: (path: string) => void;
+  onOpenGenerate: () => void;
 }
 
 const studyModes = [
@@ -23,7 +24,7 @@ const studyModes = [
   { id: "chat", label: "Ask AI" },
 ] as const;
 
-export function StudySetView({ setId, mode, onNavigate, matchButtonRef, preferences }: StudySetViewProps) {
+export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchButtonRef, preferences }: StudySetViewProps) {
   const [detail, setDetail] = useState<StudySetDetail | null>(null);
   const topicHeadings = studyTopicHeadings(detail?.set.coverage);
   const [loading, setLoading] = useState(true);
@@ -470,7 +471,7 @@ export function StudySetView({ setId, mode, onNavigate, matchButtonRef, preferen
           </form>
         ) : null}
 
-        {detail.set.coverage && <StudyCoverageReport coverage={detail.set.coverage} />}
+        {detail.set.coverage && <StudyCoverageReport coverage={detail.set.coverage} cards={detail.cards} onRegenerate={onOpenGenerate} />}
         <div className="space-y-3">
           {detail.cards.map((card, index) => {
             const isEditing = editingCardId === card.id;

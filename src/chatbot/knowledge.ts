@@ -30,7 +30,7 @@ export const assistantFaq = [
   {
     question: "What can I upload?",
     topic: /upload|file type|file limit|pdf|pptx|powerpoint|word document/i,
-    answer: "Upload up to two PDF or PowerPoint (.pptx) files per request, up to 25 MB per file. NoteDeck reviews pages or slides in order and includes a source coverage report. For Word documents, paste the text or export to PDF. Pasted text must be 30 to 50,000 characters. The default generation limit is five per account per day, and the operator can change it.",
+    answer: "Upload up to two PDF or PowerPoint (.pptx) files per request, up to 25 MB per file. NoteDeck reviews pages or slides in order, makes cards for explained concepts, and includes a source coverage report. For Word documents, paste the text or export to PDF. Pasted text must be 30 to 50,000 characters.",
   },
   {
     question: "How do I take a practice quiz?",

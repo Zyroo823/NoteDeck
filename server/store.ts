@@ -315,15 +315,3 @@ function writeLocalDb(state: DatabaseState): string {
   fs.renameSync(tempFile, DB_FILE);
   return serialized;
 }
-
-export function countGenerationsToday(db: Pick<DatabaseState, "generationJobs">, userId: string): number {
-  const startOfDay = new Date();
-  startOfDay.setUTCHours(0, 0, 0, 0);
-  const cutoff = startOfDay.getTime();
-  return db.generationJobs.filter(
-    (job) =>
-      job.userId === userId &&
-      job.status !== "failed" &&
-      new Date(job.createdAt).getTime() >= cutoff
-  ).length;
-}

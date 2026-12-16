@@ -301,7 +301,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                 />
               </div>
 
-              {preview.coverage && <StudyCoverageReport coverage={preview.coverage} />}
+              {preview.coverage && <StudyCoverageReport coverage={preview.coverage} cards={preview.cards} />}
               <div className="space-y-3">
                 <h4 className="text-sm font-semibold">
                   Generated flashcards (<span className="font-mono-nums">{preview.cards.length}</span>)

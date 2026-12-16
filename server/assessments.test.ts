@@ -203,7 +203,7 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
       const body = String(init?.body);
       serviceCalls++;
       let output: object;
-      if (body.includes("Inventory this entire section")) {
+      if (body.includes("Read this entire section")) {
         assert(body.includes("natural satellite"));
         output = { cards: [{ ...editing.cards[0], evidence: "natural satellite" }] };
       } else if (body.includes("Audit this section")) {

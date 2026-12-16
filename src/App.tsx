@@ -374,6 +374,7 @@ export default function App() {
           }}
           mode={modeParam === "test" || modeParam === "chat" ? modeParam : "flashcards"}
           onNavigate={navigate}
+          onOpenGenerate={() => setGenerateOpen(true)}
         />
       );
     }

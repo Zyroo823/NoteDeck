@@ -5,7 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { extractFromUploadedFiles } from "./extract";
 import { captureStudySource } from "./ai";
 import { saveGeneratedResultSchema } from "../src/lib/schemas";
-import { buildQuizBank, buildStudyMaterials, collectSourceCards, sourceSections, type AskStudyJson } from "./study-generation";
+import { buildQuizBank, buildStudyMaterials, collectDocumentCards, collectSourceCards, sourceSections, type AskStudyJson } from "./study-generation";
 
 test("the coverage audit recovers terms in later sections without duplicating cards", async () => {
   const first = "ATP stores usable chemical energy.";
@@ -146,7 +146,7 @@ test("PDF transcription splits a batch that misses a page and keeps the original
 test("document coverage keeps more than 200 terms and reports blank and duplicate-only slides", async () => {
   const units = Array.from({ length: 44 }, (_, index) => ({
     number: index + 1,
-    text: Array.from({ length: 5 }, (_, slot) => `Term ${index + 1}.${slot}: definition ${index + 1}.${slot}`).join("\n"),
+    text: Array.from({ length: 5 }, (_, slot) => `Term ${index + 1}.${slot}: Explains example number ${index + 1}.${slot}.`).join("\n"),
   }));
   units.push({ number: 45, text: "" }, { number: 46, text: "Term 1.0: another source detail" });
   const seen: number[] = [];
@@ -160,7 +160,7 @@ test("document coverage keeps more than 200 terms and reports blank and duplicat
       topic: number <= 30 ? "Foundations" : "Examples",
       cards: inventory ? [] : text.split("\n").map(line => {
         const [term, definition] = line.split(": ");
-        return { term, evidence: term, details: [definition] };
+        return { term, evidence: line, definition };
       }),
     })) };
   };
@@ -171,7 +171,7 @@ test("document coverage keeps more than 200 terms and reports blank and duplicat
   assert.equal(saveGeneratedResultSchema.parse(preview).cards?.length, 220);
   assert.deepEqual(seen, units.filter(unit => unit.text).map(unit => unit.number));
   assert.equal(cards.length, 220);
-  assert.equal(cards[0].definition, "definition 1.0\nanother source detail");
+  assert.equal(cards[0].definition, "Explains example number 1.0.");
   assert.equal(cards.at(-1)?.term, "Term 44.4");
   assert.deepEqual(coverage.files[0].groups, [
     { id: 0, topic: "Foundations", from: 1, to: 30, cards: 150 },
@@ -179,4 +179,26 @@ test("document coverage keeps more than 200 terms and reports blank and duplicat
   ]);
   assert.deepEqual(coverage.files[0].noCards, [45]);
   assert.deepEqual(coverage.files[0].duplicatesOnly, [46]);
+});
+
+test("document coverage counts only supported definitions and drops repeated terms", async () => {
+  const definition = "Maps database records to PHP objects.";
+  const candidates = (pairs: [string, string][]) => pairs.map(([term, definition]) => ({ term, definition, evidence: `${term}: ${definition}`.trim() }));
+  const batches = [
+    candidates([["Eloquent ORM", definition], ["Eloquent", definition], ["ELOQUENT ORM!", definition],
+      ["Eloquent ORM Model", "Represents a single table in the database."]]),
+    candidates([["Overview", ""], ["PDO", "N/A"], ["Laravel", "Named in the SOURCE without an explanation."],
+      ["Database Transactions", "Database Transactions."], ["Unknown technique", "Not defined in the notes."]]),
+  ];
+  const result = await collectDocumentCards(async (_instruction, data) => ({
+    units: batches.map((cards, index) => ({ number: index + 1, topic: "Database", cards: "inventory" in data ? [] : cards })),
+  }), [{ name: "Deck", kind: "slide", units: batches.map((cards, index) => ({
+    number: index + 1, text: cards.map(card => card.evidence).join("\n"),
+  })) }], "Extract explained concepts.");
+  assert.deepEqual(result.cards.map(card => card.term), ["Eloquent ORM", "Eloquent ORM Model"]);
+  assert.equal(result.coverage.skippedWithoutDefinition, 5);
+  assert.equal(result.coverage.skippedDuplicates, 2);
+  assert.deepEqual(result.coverage.possibleDuplicates, [["Eloquent ORM", "Eloquent ORM Model"]]);
+  assert.deepEqual(result.coverage.files[0].noCards, [2]);
+  assert.equal(result.coverage.files[0].groups[0].cards, 2);
 });

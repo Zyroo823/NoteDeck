@@ -19,7 +19,7 @@ import { readWallet } from "./server/wallet";
 import { closeGroupMock, groupMockMaterial, groupMockView, parseGroupMockAction, updateGroupMock } from "./server/group-mock";
 import { assessmentSource, hasCurrentQuizBank, identificationTermCount, QUIZ_DIFFICULTY_VERSION, type MockTest } from "./server/generated-test";
 import { MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES } from "./src/lib/quizFormat";
-import { QuizBatchError, StudyGenerationError } from "./server/study-generation";
+import { addGeneratedCard, QuizBatchError, StudyGenerationError } from "./server/study-generation";
 import {
   cardInputSchema,
   accountSettingsPatchSchema,
@@ -46,7 +46,6 @@ import {
 } from "./src/lib/schemas";
 import { cleanPlainText, validateUploadFiles } from "./src/lib/studyLogic";
 import {
-  countGenerationsToday,
   initializeStorage,
   SESSION_DURATION_MS,
   StoreConflict,
@@ -63,7 +62,7 @@ import {
   type UserRecord,
 } from "./server/store";
 import { extractFromUploadedFiles, UploadContentError, type ExtractedSourcePayload } from "./server/extract";
-import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateSavedQuiz, generateStudyMaterials, isGeminiUnavailable } from "./server/ai";
+import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateSavedQuiz, generateStudyMaterials, isGeminiRateLimited, isGeminiUnavailable } from "./server/ai";
 import { buildAssistantContext } from "./server/assistant-context";
 import { getNotificationInbox, markNotificationsRead } from "./server/notifications";
 import { assistantRequestSchema } from "./src/chatbot/assistant";
@@ -77,7 +76,6 @@ import { equipCosmetic, purchaseCosmetic, studyProfile, WalletError } from "./se
 
 const COOKIE_NAME = SESSION_COOKIE;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-const DAILY_CAP = Number(process.env.DAILY_GENERATION_LIMIT ?? 5) || 5;
 const MAX_SAVED_CHAT_TURNS = 100;
 
 const settingsErrorCodes: Record<number, string> = {
@@ -347,11 +345,7 @@ export function createApiApp() {
       res.json({ user: null });
       return;
     }
-    res.json({
-      user: publicUser(user),
-      generationsUsedToday: countGenerationsToday(db, user.id),
-      dailyGenerationLimit: DAILY_CAP,
-    });
+    res.json({ user: publicUser(user) });
   }));
 
   app.patch("/api/profile", requireAuth, route(async (req: AuthedRequest, res) => {
@@ -1617,13 +1611,6 @@ export function createApiApp() {
     },
     route(async (req: AuthedRequest, res) => {
       const userId = req.userId!;
-      if (countGenerationsToday(req.db!, userId) >= DAILY_CAP) {
-        res.status(429).json({
-          error: `Daily limit reached (${DAILY_CAP} AI generations per day). Create manual sets anytime.`,
-        });
-        return;
-      }
-
       const uploadedFiles = (req.files as Express.Multer.File[] | undefined) ?? [];
       const isFileUpload = uploadedFiles.length > 0;
       let sourcePayload: ExtractedSourcePayload;
@@ -1651,10 +1638,6 @@ export function createApiApp() {
         req.db = await readDb();
         if (verifySessionToken(req.cookies?.[COOKIE_NAME], req.db) !== userId) {
           res.status(401).json({ error: "Session expired. Please log in again." });
-          return;
-        }
-        if (countGenerationsToday(req.db, userId) >= DAILY_CAP) {
-          res.status(429).json({ error: "Your daily generation limit has been reached." });
           return;
         }
       } else {
@@ -1709,7 +1692,8 @@ export function createApiApp() {
         } catch (error) {
           await updateGenerationJob(userId, jobId, {
             status: "failed", stepMessage: "Failed",
-            error: error instanceof StudyGenerationError ? error.message : isGeminiUnavailable(error)
+            error: isGeminiRateLimited(error) ? "Gemini is receiving too many requests. Try again in a moment."
+              : error instanceof StudyGenerationError ? error.message : isGeminiUnavailable(error)
               ? "Gemini is busy right now. Wait a moment and try again."
               : "Could not generate study material. Check your source and try again.",
           });
@@ -1763,9 +1747,17 @@ export function createApiApp() {
     const setId = `set-${crypto.randomUUID()}`;
     const guideId = `guide-${crypto.randomUUID()}`;
     const cleanTitle = cleanPlainText(parsed.data.title);
-    const cards = parsed.data.cards ?? job.previewResult?.cards;
-    if (!cards?.length) {
-      res.status(400).json({ error: "Keep at least one flashcard." });
+    const submittedCards = parsed.data.cards ?? job.previewResult?.cards ?? [];
+    const validCards = new Map<string, (typeof submittedCards)[number]>();
+    for (const card of submittedCards) {
+      if (addGeneratedCard(validCards, card) !== "kept") {
+        res.status(400).json({ error: "Every flashcard needs a meaningful definition and a unique term. Edit or remove incomplete or repeated cards, or generate again." });
+        return;
+      }
+    }
+    const cards = [...validCards.values()];
+    if (!cards.length) {
+      res.status(400).json({ error: "Keep at least one flashcard with a meaningful definition." });
       return;
     }
 
