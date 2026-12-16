@@ -30,12 +30,12 @@ export const assistantFaq = [
   {
     question: "What can I upload?",
     topic: /upload|file type|file limit|pdf|pptx|powerpoint|word document/i,
-    answer: "Upload up to two PDF or PowerPoint (.pptx) files per request, with up to 25 MB and 80 pages or slides per file. For Word documents, paste the text or export to PDF. Pasted text must be 30 to 50,000 characters. The default generation limit is five per account per day, and the operator can change it.",
+    answer: "Upload up to two PDF or PowerPoint (.pptx) files per request, up to 25 MB per file. NoteDeck reviews pages or slides in order and includes a source coverage report. For Word documents, paste the text or export to PDF. Pasted text must be 30 to 50,000 characters. The default generation limit is five per account per day, and the operator can change it.",
   },
   {
     question: "How do I take a practice quiz?",
     topic: /practice|quiz|test mode/i,
-    answer: "Open a set and choose **Test**, or use **Practice Test** in Your Library, for 20–30 medium-difficulty review questions. **Mock Test** in the sidebar or mobile Menu gives you 50 very hard situational and identification questions, one at a time. Completed attempts appear in your study history.",
+    answer: "Open a set and choose **Test**, or use **Practice Test** in Your Library, for 20–30 medium-difficulty review questions. **Mock Test** in the sidebar or mobile Menu gives you 50 very hard questions, one at a time. Choose Mixed, All Identification, or All Situational before you prepare the test. All Identification needs 10 distinct flashcard terms with definitions. Completed attempts appear in your study history.",
   },
   {
     question: "Where are my saved materials?",
@@ -55,7 +55,7 @@ export const assistantFaq = [
   {
     question: "How do study groups work?",
     topic: /study group|invite code|join.*group/i,
-    answer: "Open **Study groups** from the sidebar. Create a group and share its invite code privately, or use **Join with a code** to join a friend's group. Members see the group name and other members' display names. Personal study materials stay in each member's library.",
+    answer: "Open **Study groups** from the sidebar. Create a group and share its invite code privately, or use **Join with a code** to join a friend's group. The owner can open a **Group Mock Test** lobby. Join before it starts, submit by the shared deadline, and check the leaderboard after the round for rankings and bonus Study Points. Personal study materials stay in each member's library.",
   },
   {
     question: "What do the AI chat features use?",

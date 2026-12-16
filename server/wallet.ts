@@ -49,7 +49,9 @@ export function creditStudyReward(transactions: PointTransactionRecord[], record
   for (const entry of transactions) {
     if (entry.userId !== record.userId || entry.kind === "purchase" || !entry.createdAt.startsWith(day)) continue;
     earnedToday += entry.amount;
-    if (entry.setId === record.setId && entry.kind === record.kind) earnedForSetAndMode += entry.amount;
+    if (entry.kind !== record.kind) continue;
+    const sameReward = record.kind === "group_mock_bonus" ? entry.sourceId === record.sourceId : entry.setId === record.setId;
+    if (sameReward) earnedForSetAndMode += entry.amount;
   }
   const remainingBeforeAward = Math.max(0, DAILY_STUDY_POINT_LIMIT - earnedToday);
   const points = Math.max(0, Math.min(reward - earnedForSetAndMode, remainingBeforeAward));

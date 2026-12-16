@@ -72,7 +72,10 @@ export function ScrollableTestView({ questions, answers, onSelect, onSubmit, hea
   </section>;
 }
 
-export function FocusedMockTestView({ questions, answers, onSelect, onSubmit, headingRef }: ViewProps) {
+export function FocusedMockTestView({ questions, answers, onSelect, onSubmit, headingRef, instructions, submitting = false }: ViewProps & {
+  instructions?: string;
+  submitting?: boolean;
+}) {
   const [index, setIndex] = useState(0);
   const focusQuestion = useRef(false);
   const question = questions[index];
@@ -90,7 +93,7 @@ export function FocusedMockTestView({ questions, answers, onSelect, onSubmit, he
   return <section aria-label="Mock Test" className="mx-auto max-w-3xl space-y-4">
     <div className={panel}>
       <h2 ref={headingRef} tabIndex={-1} className="font-semibold">Mock Test</h2>
-      <p className={`mt-1 text-sm ${muted}`}>Choose the best answer. Review explanations when you finish.</p>
+      <p className={`mt-1 text-sm ${muted}`}>{instructions ?? "Choose the best answer. Review explanations when you finish."}</p>
       <p className={`mt-3 font-mono-nums text-xs ${muted}`}>{answered} of {questions.length} answered</p>
       <progress value={answered} max={questions.length} aria-label="Questions answered" className="quiz-progress mt-2 block h-1.5 w-full overflow-hidden rounded-full" />
     </div>
@@ -98,7 +101,7 @@ export function FocusedMockTestView({ questions, answers, onSelect, onSubmit, he
     <div className="flex justify-between gap-3">
       <button type="button" disabled={index === 0} className={secondary} onClick={() => navigate(index - 1)}>Back</button>
       {index === questions.length - 1
-        ? <button type="button" className={primary} onClick={onSubmit}>Submit Mock Test</button>
+        ? <button type="button" className={primary} disabled={submitting} onClick={onSubmit}>{submitting ? "Submitting…" : "Submit Mock Test"}</button>
         : <button type="button" className={primary} disabled={!answers[question.id]} onClick={() => navigate(index + 1)}>Next question</button>}
     </div>
   </section>;

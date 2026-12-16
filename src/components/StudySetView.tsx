@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Check, ClipboardCheck, Ellipsis, FileText, Gamepad2, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cardInputSchema, type AccountSettings } from "@/src/lib/schemas";
 import { FlashcardViewer } from "@/src/components/FlashcardViewer";
@@ -7,6 +7,7 @@ import { AssessmentSession } from "@/src/components/TestMode";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import type { StudySetDetail } from "@/src/types/api";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
+import { StudyCoverageReport, studyTopicHeadings } from "./StudyCoverageReport";
 
 interface StudySetViewProps {
   matchButtonRef?: (button: HTMLButtonElement | null) => void;
@@ -24,6 +25,7 @@ const studyModes = [
 
 export function StudySetView({ setId, mode, onNavigate, matchButtonRef, preferences }: StudySetViewProps) {
   const [detail, setDetail] = useState<StudySetDetail | null>(null);
+  const topicHeadings = studyTopicHeadings(detail?.set.coverage);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [showDefinitions, setShowDefinitions] = useState(false);
@@ -468,13 +470,16 @@ export function StudySetView({ setId, mode, onNavigate, matchButtonRef, preferen
           </form>
         ) : null}
 
+        {detail.set.coverage && <StudyCoverageReport coverage={detail.set.coverage} />}
         <div className="space-y-3">
-          {detail.cards.map((card) => {
+          {detail.cards.map((card, index) => {
             const isEditing = editingCardId === card.id;
             const definitionVisible = showDefinitions || revealedCardIds.has(card.id);
             return (
+              <Fragment key={card.id}>
+              {card.sourceGroup !== undefined && card.sourceGroup !== detail.cards[index - 1]?.sourceGroup &&
+                <h4 className="font-semibold">{topicHeadings.get(card.sourceGroup)}</h4>}
               <div
-                key={card.id}
                 className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]"
               >
                 {isEditing ? (
@@ -554,7 +559,7 @@ export function StudySetView({ setId, mode, onNavigate, matchButtonRef, preferen
                         )}
                       </div>
                       {definitionVisible ? (
-                        <p className="text-sm leading-relaxed wrap-break-word text-slate-600 dark:text-slate-300 sm:col-span-8">
+                        <p className="whitespace-pre-line text-sm leading-relaxed wrap-break-word text-slate-600 dark:text-slate-300 sm:col-span-8">
                           {card.definition}
                         </p>
                       ) : null}
@@ -581,6 +586,7 @@ export function StudySetView({ setId, mode, onNavigate, matchButtonRef, preferen
                   </div>
                 )}
               </div>
+              </Fragment>
             );
           })}
         </div>

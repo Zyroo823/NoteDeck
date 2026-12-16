@@ -13,6 +13,7 @@ function transactionLabel(entry: PointTransaction) {
   if (entry.kind === "purchase") return entry.itemName;
   if (entry.kind === "match_reward") return "Match reward";
   if (entry.kind === "sprint_reward") return "Study Sprint reward";
+  if (entry.kind === "group_mock_bonus") return "Group Mock Test bonus";
   return entry.kind === "mock_test_reward" ? "Mock Test reward" : "Test reward";
 }
 

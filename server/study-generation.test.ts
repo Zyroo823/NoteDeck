@@ -3,7 +3,9 @@ import test from "node:test";
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 import { extractFromUploadedFiles } from "./extract";
-import { buildQuizBank, collectSourceCards, sourceSections, type AskStudyJson } from "./study-generation";
+import { captureStudySource } from "./ai";
+import { saveGeneratedResultSchema } from "../src/lib/schemas";
+import { buildQuizBank, buildStudyMaterials, collectSourceCards, sourceSections, type AskStudyJson } from "./study-generation";
 
 test("the coverage audit recovers terms in later sections without duplicating cards", async () => {
   const first = "ATP stores usable chemical energy.";
@@ -43,6 +45,12 @@ test("short notes still yield the requested banks with both question styles and 
   assert.equal(mock.length, 50);
   assert.equal(new Set(mock.map(({ prompt }) => prompt)).size, 50);
   assert.deepEqual(styles, ["situational", "identification", "situational", "situational", "identification", "identification"]);
+  for (const type of ["identification", "situational"] as const) {
+    styles.length = 0;
+    const bank = await buildQuizBank(ask, source, "mock", undefined, type);
+    assert.equal(bank.length, 50);
+    assert.deepEqual(styles, [type, type, type, type]);
+  }
   await assert.rejects(buildQuizBank(async () => ({ questions: [] }), source, "mock"));
 });
 
@@ -68,7 +76,7 @@ test("quiz generation keeps valid questions and only asks for the missing slots"
 
 test("PDF extraction preserves page order across batches and PowerPoint joins formatted text runs", async () => {
   const pdf = await PDFDocument.create();
-  for (let page = 0; page < 23; page++) pdf.addPage([100 + page, 100]);
+  for (let page = 0; page < 83; page++) pdf.addPage([100 + page, 100]);
   const zip = new JSZip();
   zip.file("[Content_Types].xml", "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml");
   zip.file("ppt/presentation.xml", "<p:presentation/>");
@@ -77,11 +85,15 @@ test("PDF extraction preserves page order across batches and PowerPoint joins fo
     { originalname: "Notes.pdf", buffer: Buffer.from(await pdf.save()) },
     { originalname: "Slides.pptx", buffer: await zip.generateAsync({ type: "nodebuffer" }) },
   ]);
-  const batchPages = await Promise.all(extracted.pdfFiles.map(async ({ base64 }) =>
+  const [pdfSource, pptSource] = extracted.documents!;
+  assert.equal(pdfSource.kind, "page");
+  assert.equal(pptSource.kind, "slide");
+  const batchPages = await Promise.all(pdfSource.batches.map(async ({ base64 }) =>
     (await PDFDocument.load(base64)).getPages().map(page => page.getWidth())));
-  assert.deepEqual(batchPages.map(pages => pages.length), [10, 10, 3]);
-  assert.deepEqual(batchPages.flat(), Array.from({ length: 23 }, (_, page) => 100 + page));
-  assert.match(extracted.textParts[0], /Cytoplasm\nATP → ADP/);
+  assert.deepEqual(batchPages.map(pages => pages.length), [...Array(8).fill(10), 3]);
+  assert.deepEqual(batchPages.flat(), Array.from({ length: 83 }, (_, page) => 100 + page));
+  assert.deepEqual(pdfSource.batches.at(-1) && [pdfSource.batches.at(-1)!.first, pdfSource.batches.at(-1)!.last], [81, 83]);
+  assert.match(pptSource.slides[0].text, /Cytoplasm\nATP → ADP/);
 });
 
 test("PowerPoint slide images are extracted in slide order alongside text", async () => {
@@ -91,9 +103,80 @@ test("PowerPoint slide images are extracted in slide order alongside text", asyn
   zip.file("ppt/_rels/presentation.xml.rels", '<Relationships><Relationship Id="first" Type="urn:ooxml/slide" Target="slides/slide1.xml"/><Relationship Id="second" Type="urn:ooxml/slide" Target="slides/slide2.xml"/></Relationships>');
   zip.file("ppt/slides/slide1.xml", "<a:p><a:r><a:t>Summary</a:t></a:r></a:p>");
   zip.file("ppt/slides/slide2.xml", '<a:p><a:r><a:t>Heading</a:t></a:r></a:p><a:blip r:embed="diagram"/>');
-  zip.file("ppt/slides/_rels/slide2.xml.rels", '<Relationships><Relationship Id="diagram" Type="urn:ooxml/image" Target="../media/image1.png"/><Relationship Id="unused" Type="urn:ooxml/image" Target="../media/unused.emf"/></Relationships>');
+  zip.file("ppt/slides/_rels/slide2.xml.rels", '<Relationships><Relationship Id="diagram" Type="urn:ooxml/image" Target="../media/image1.png"/><Relationship Id="unused" Type="urn:ooxml/image" Target="../media/unused.emf"/><Relationship Id="notes" Type="urn:ooxml/notesSlide" Target="../notesSlides/notesSlide7.xml"/></Relationships>');
+  zip.file("ppt/notesSlides/notesSlide7.xml", "<a:p><a:r><a:t>Speaker-only term</a:t></a:r></a:p>");
   zip.file("ppt/media/image1.png", Buffer.from("fixture image"));
   const result = await extractFromUploadedFiles([{ originalname: "lesson.pptx", buffer: await zip.generateAsync({ type: "nodebuffer" }) }]);
-  assert.match(result.textParts[0], /Slide 1:\nHeading\n\nSlide 2:\nSummary/);
-  assert.deepEqual(result.slideImages, [{ name: "lesson.pptx, slide 1", mimeType: "image/png", base64: Buffer.from("fixture image").toString("base64") }]);
+  const [slides] = result.documents!;
+  assert.equal(slides.kind, "slide");
+  assert.deepEqual(slides.slides.map(({ number, text }) => [number, text]), [
+    [1, "Heading\n\nSpeaker notes:\nSpeaker-only term"], [2, "Summary"],
+  ]);
+  assert.deepEqual(slides.slides[0].images, [{ name: "lesson.pptx, slide 1", mimeType: "image/png", base64: Buffer.from("fixture image").toString("base64") }]);
+});
+
+test("PDF transcription splits a batch that misses a page and keeps the original numbering", async (context) => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  pdf.addPage();
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "pdf-transcription-test-key";
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  const requested: number[][] = [];
+  context.mock.method(globalThis, "fetch", async (input: string, init?: RequestInit) => {
+    assert.equal(new URL(input).hostname, "generativelanguage.googleapis.com");
+    const { contents } = JSON.parse(String(init?.body));
+    const text: string = contents[0].parts.find((part: { text?: string }) => part.text).text;
+    const [, first, last] = text.match(/original pages (\d+) through (\d+)/)!;
+    requested.push([Number(first), Number(last)]);
+    const result = { pages: [{ number: Number(first), text: Number(first) === 1 ? "First term: Definition one." : "", unreadable: false }] };
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(result) }] } }] });
+  });
+  const input = await extractFromUploadedFiles([{ originalname: "notes.pdf", buffer: Buffer.from(await pdf.save()) }]);
+  const captured = await captureStudySource(input);
+  assert.deepEqual(requested, [[1, 2], [1, 1], [2, 2]]);
+  assert.deepEqual(captured.documents?.[0].units, [
+    { number: 1, text: "First term: Definition one." }, { number: 2, text: "" },
+  ]);
+});
+
+test("document coverage keeps more than 200 terms and reports blank and duplicate-only slides", async () => {
+  const units = Array.from({ length: 44 }, (_, index) => ({
+    number: index + 1,
+    text: Array.from({ length: 5 }, (_, slot) => `Term ${index + 1}.${slot}: definition ${index + 1}.${slot}`).join("\n"),
+  }));
+  units.push({ number: 45, text: "" }, { number: 46, text: "Term 1.0: another source detail" });
+  const seen: number[] = [];
+  const ask: AskStudyJson = async (_instruction, input) => {
+    if (!("units" in input)) throw new Error("Companion generation unavailable.");
+    const { units, inventory } = input as { units: { number: number; text: string }[]; inventory?: unknown[] };
+    assert(units.length <= 10);
+    if (!inventory) seen.push(...units.map(({ number }) => number));
+    return { units: units.map(({ number, text }) => ({
+      number,
+      topic: number <= 30 ? "Foundations" : "Examples",
+      cards: inventory ? [] : text.split("\n").map(line => {
+        const [term, definition] = line.split(": ");
+        return { term, evidence: term, details: [definition] };
+      }),
+    })) };
+  };
+  const { preview } = await buildStudyMaterials(ask, "", { generationLanguage: "source", generationDifficulty: "medium" },
+    "Extract study material.", undefined, [{ name: "Entire lecture", kind: "slide", units }]);
+  const { cards, coverage } = preview;
+  assert(coverage);
+  assert.equal(saveGeneratedResultSchema.parse(preview).cards?.length, 220);
+  assert.deepEqual(seen, units.filter(unit => unit.text).map(unit => unit.number));
+  assert.equal(cards.length, 220);
+  assert.equal(cards[0].definition, "definition 1.0\nanother source detail");
+  assert.equal(cards.at(-1)?.term, "Term 44.4");
+  assert.deepEqual(coverage.files[0].groups, [
+    { id: 0, topic: "Foundations", from: 1, to: 30, cards: 150 },
+    { id: 1, topic: "Examples", from: 31, to: 46, cards: 70 },
+  ]);
+  assert.deepEqual(coverage.files[0].noCards, [45]);
+  assert.deepEqual(coverage.files[0].duplicatesOnly, [46]);
 });

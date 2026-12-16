@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "r
 import { FileText, Layers, Loader2, Trash2, UploadCloud, X } from "lucide-react";
 import { generationLanguageLabels, generationPreferencesSchema, pastedTextSchema, type AiGenerationOutput, type GenerationPreferences } from "@/src/lib/schemas";
 import { validateUploadFiles } from "@/src/lib/studyLogic";
+import { StudyCoverageReport, studyTopicHeadings } from "./StudyCoverageReport";
 
 interface GenerateModalProps {
   open: boolean;
@@ -32,6 +33,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
   const [saving, setSaving] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const generatedCards = useRef<AiGenerationOutput["cards"]>(undefined);
 
   useEffect(() => {
     if (!open) {
@@ -77,6 +79,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
         }
         setStepMessage(data.job.stepMessage);
         if (data.job.status === "done" && data.job.previewResult) {
+          generatedCards.current = data.job.previewResult.cards;
           setPreview(data.job.previewResult);
           setGenerating(false);
         } else if (data.job.status === "failed") {
@@ -97,7 +100,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
   function handleAddFiles(candidateList: FileList | null) {
     if (!candidateList) return;
     setErrorMessage("");
-    const merged = [...files, ...Array.from(candidateList)].slice(0, 2);
+    const merged = [...files, ...Array.from(candidateList)];
     const check = validateUploadFiles(
       merged.map((f) => ({ name: f.name, type: f.type, size: f.size }))
     );
@@ -173,7 +176,11 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
       const res = await fetch(`/api/generate/${jobId}/save`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(preview),
+        body: JSON.stringify({
+          title: preview.title,
+          study_guide: preview.study_guide,
+          ...(preview.cards !== generatedCards.current ? { cards: preview.cards } : {}),
+        }),
       });
       const data = (await res.json()) as { setId?: string; error?: string };
       if (!res.ok || !data.setId) {
@@ -192,6 +199,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
     }
   }
 
+  const topics = studyTopicHeadings(preview?.coverage);
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
@@ -293,14 +301,17 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                 />
               </div>
 
+              {preview.coverage && <StudyCoverageReport coverage={preview.coverage} />}
               <div className="space-y-3">
                 <h4 className="text-sm font-semibold">
                   Generated flashcards (<span className="font-mono-nums">{preview.cards.length}</span>)
                 </h4>
                 <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
                   {preview.cards.map((card, idx) => (
+                    <div key={idx}>
+                    {card.sourceGroup !== undefined && card.sourceGroup !== preview.cards[idx - 1]?.sourceGroup &&
+                      <h5 className="my-2 text-sm font-semibold">{topics.get(card.sourceGroup)}</h5>}
                     <div
-                      key={idx}
                       className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-[#141926] sm:grid-cols-12"
                     >
                       <input
@@ -317,8 +328,8 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                         }
                         className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium dark:border-slate-700 dark:bg-[#0B0E17] sm:col-span-4"
                       />
-                      <input
-                        type="text"
+                      <textarea
+                        rows={2}
                         aria-label={`Generated definition ${idx + 1}`}
                         value={card.definition}
                         onChange={(e) =>
@@ -345,6 +356,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
+                    </div>
                     </div>
                   ))}
                 </div>
@@ -481,7 +493,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                       Drag and drop notes, readings, lecture slides, etc.
                     </p>
                     <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                      Upload up to 2 PDFs or PowerPoint files, each up to 25 MB and 80 pages or slides.
+                      Upload up to 2 PDFs or PowerPoint files, each up to 25 MB.
                     </p>
 
                     <input

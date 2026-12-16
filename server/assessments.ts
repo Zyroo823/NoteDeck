@@ -3,9 +3,9 @@ import { z } from "zod";
 import type { AssessmentAnswer, AssessmentQuestion, AttemptView } from "../src/types/assessment";
 import type { CardRecord, QuizAttemptRecord, StudySetRecord } from "./store";
 import type { openStudyData } from "./study-data";
-import { hasCurrentQuizBank, type GeneratedTest, type MockTest } from "./generated-test";
+import { hasCurrentQuizBank, mockBank, type GeneratedTest, type MockTest } from "./generated-test";
 import { pointsEarnedForAttempt, rewardAssessment, type PointTransactionRecord } from "./wallet";
-import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MOCK_QUESTIONS } from "../src/lib/quizFormat";
+import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MOCK_QUESTIONS, MOCK_TEST_TYPES, type MockTestType } from "../src/lib/quizFormat";
 
 type StudyData = ReturnType<typeof openStudyData>["data"];
 const pendingAttemptFields = { test: "pendingAssessment", mock: "pendingMockAttempt", match: "pendingMatchAttempt" } as const;
@@ -25,6 +25,7 @@ export interface IssuedAttempt {
   source: AttemptView["source"];
   startedAt: string;
   bankSize?: number;
+  mockTestType?: MockTestType;
   questions: (AssessmentQuestion & { sourceId: string; correctChoiceId: string; explanation?: string })[];
 }
 
@@ -41,7 +42,7 @@ function shuffled<T>(items: T[]): T[] {
   return copy;
 }
 
-function issueGeneratedTest(test: GeneratedTest | MockTest): IssuedAttempt["questions"] {
+export function issueGeneratedTest(test: GeneratedTest | MockTest): IssuedAttempt["questions"] {
   return test.map((question, index) => {
     const { prompt, choices, correctIndex } = question;
     const identified = choices.map(label => ({ id: randomUUID(), label }));
@@ -58,7 +59,12 @@ const startInput = z.strictObject({
   mode: z.enum(["test", "mock", "match"]).default("test"),
   questionCount: z.number().int().min(1).max(MAX_PRACTICE_QUESTIONS).optional(),
   format: z.literal("expanded").optional(),
+  mockTestType: z.enum(MOCK_TEST_TYPES).optional(),
 });
+
+export function activeMockTestType(pending: IssuedAttempt | undefined) {
+  return pending?.source === "mock-test" && !expired(pending) ? pending.mockTestType ?? "mixed" : undefined;
+}
 
 export function startAssessment(data: StudyData, body: unknown) {
   const input = startInput.safeParse(body);
@@ -69,13 +75,17 @@ export function startAssessment(data: StudyData, body: unknown) {
   const mock = input.data.mode === "mock";
   const field = pendingAttemptFields[input.data.mode];
   const pending = set[field];
-  const generated = mock ? set.mockTest : set.generatedTest;
+  const type = input.data.mockTestType ?? "mixed";
+  const generated = mock ? mockBank(set, type)?.questions : set.generatedTest;
   const source = mock ? "mock-test" : "generated-test";
   if (pending?.source === source && !expired(pending)) {
+    if (mock && input.data.mockTestType && type !== activeMockTestType(pending)) {
+      throw new AssessmentError(409, "Finish your current Mock Test before starting a different question type.");
+    }
     return { view: attemptView(set.id, pending), created: false };
   }
   const expanded = mock ? generated?.length === MOCK_QUESTIONS : (generated?.length ?? 0) >= MIN_PRACTICE_QUESTIONS;
-  if (!generated?.length || (input.data.format === "expanded" && !hasCurrentQuizBank(set, mock ? "mock" : "test"))) throw new AssessmentError(409, mock
+  if (!generated?.length || (input.data.format === "expanded" && !hasCurrentQuizBank(set, mock ? "mock" : "test", type))) throw new AssessmentError(409, mock
     ? "Prepare the 50-question Mock Test for this set first."
     : "This set has no generated Test in the new format. Prepare its Practice Test first.");
   const requested = input.data.questionCount;
@@ -88,7 +98,7 @@ export function startAssessment(data: StudyData, body: unknown) {
   const shortened = count < issuedQuestions.length;
   const issued: IssuedAttempt = {
     id: randomUUID(), version: 1, startedAt: new Date().toISOString(),
-    source,
+    source, ...(mock ? { mockTestType: type } : {}),
     questions: shortened ? shuffled(issuedQuestions).slice(0, count) : issuedQuestions,
     ...(shortened ? { bankSize: issuedQuestions.length } : {}),
   };
@@ -107,9 +117,13 @@ function expired(issued: IssuedAttempt) {
   return Date.now() >= Date.parse(issued.startedAt) + OPEN_ATTEMPT_LIFETIME_MS;
 }
 
+export function publicAssessmentQuestions(questions: IssuedAttempt["questions"]): AssessmentQuestion[] {
+  return questions.map(({ id, prompt, choices }) => ({ id, prompt, choices }));
+}
+
 function attemptView(setId: string, issued: IssuedAttempt): AttemptView {
   return { id: issued.id, setId, source: issued.source, startedAt: issued.startedAt, result: null,
-    questions: issued.questions.map(({ id, prompt, choices }) => ({ id, prompt, choices })) };
+    questions: publicAssessmentQuestions(issued.questions) };
 }
 
 function gradedAnswers(evidence: AssessmentEvidence) {
@@ -164,21 +178,25 @@ export function loadAssessment(data: StudyData, id: string): AttemptView {
     : attemptView(attempt.set.id, attempt.issued);
 }
 
-export function submitAssessment(data: StudyData, id: string, body: unknown) {
-  const attempt = findAttempt(data, id);
-  const { issued } = attempt;
-  if (!attempt.row && issued.source === "match") throw new AssessmentError(410, "Start a new round from the Match board.");
+export function checkedAssessmentAnswers(questions: IssuedAttempt["questions"], body: unknown) {
   const parsed = submission.safeParse(body);
-  if (!parsed.success || parsed.data.answers.length !== issued.questions.length) {
+  if (!parsed.success || parsed.data.answers.length !== questions.length) {
     throw new AssessmentError(400, "Submit exactly one choice for each question.");
   }
   const byQuestion = new Map(parsed.data.answers.map(a => [a.questionId, a.choiceId]));
   // Canonical question order makes an equivalent retry independent of array order.
-  const answers = issued.questions.map(q => {
+  return questions.map(q => {
     const choiceId = byQuestion.get(q.id);
     if (!choiceId || !q.choices.some(c => c.id === choiceId)) throw new AssessmentError(400, "A question or choice does not belong to this attempt.");
     return { questionId: q.id, choiceId };
   });
+}
+
+export function submitAssessment(data: StudyData, id: string, body: unknown) {
+  const attempt = findAttempt(data, id);
+  const { issued } = attempt;
+  if (!attempt.row && issued.source === "match") throw new AssessmentError(410, "Start a new round from the Match board.");
+  const answers = checkedAssessmentAnswers(issued.questions, body);
   if (issued.source === "match" && new Set(answers.map(answer => answer.choiceId)).size !== answers.length) {
     throw new AssessmentError(400, "Use each definition once.");
   }

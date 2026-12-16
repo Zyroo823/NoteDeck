@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import postgres from "postgres";
-import type { AccountSettings, GenerationPreferences, StudyGuideContent, AiGenerationOutput } from "../src/lib/schemas";
+import type { AccountSettings, GenerationPreferences, StudyGuideContent, AiGenerationOutput, StudyCoverage } from "../src/lib/schemas";
 import type { StudyChatTurn } from "../src/types/api";
 import type { IssuedAttempt, AssessmentEvidence } from "./assessments";
 import type { GeneratedTest, MockTest } from "./generated-test";
@@ -10,6 +10,7 @@ import type { EquippedCosmetics } from "../src/types/wallet";
 import type { PointTransactionRecord } from "./wallet";
 import type { MatchRoundRecord } from "./match-rounds";
 import type { SprintRoundRecord } from "./sprint-rounds";
+import type { GroupMockRound } from "./group-mock";
 
 export interface UserRecord {
   id: string;
@@ -39,10 +40,12 @@ export interface StudySetRecord {
   title: string;
   sourceType: "manual" | "ai" | "audio";
   studySource?: StudySource;
+  coverage?: StudyCoverage;
   chatTurns?: StudyChatTurn[];
   pendingAssessment?: IssuedAttempt;
   generatedTest?: GeneratedTest;
   mockTest?: MockTest;
+  mockTestVariants?: Partial<Record<"identification" | "situational", { questions: MockTest; version: number }>>;
   practiceQuizVersion?: number;
   mockQuizVersion?: number;
   quizPreferences?: GenerationPreferences;
@@ -65,6 +68,7 @@ export interface StudyGroupRecord {
   memberIds: string[];
   inviteCode: string;
   createdAt: string;
+  mockRound?: GroupMockRound;
 }
 
 export interface CardRecord {
@@ -72,6 +76,7 @@ export interface CardRecord {
   setId: string;
   term: string;
   definition: string;
+  sourceGroup?: number;
   position: number;
   isStarred: boolean;
   masteryStatus: "new" | "learning" | "mastered";

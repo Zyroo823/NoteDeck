@@ -638,6 +638,34 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
     const view: AttemptView = await issued.json();
     assert.equal(view.questions.length, 50);
     assert.deepEqual(models, ["gemini-3.5-flash", ...Array(5).fill("gemini-3.5-flash-lite")]);
+
+    const smallSetId = await createSet(learner, false);
+    const tooFew = await request(`/sets/${smallSetId}/mock-test`, learner, "POST", { mockTestType: "identification" });
+    assert.equal(tooFew.status, 422);
+    assert.match((await tooFew.json()).error, /10 distinct flashcard terms/);
+
+    for (const mockTestType of ["identification", "situational"]) {
+      const variant = await request(`/sets/${set.id}/mock-test`, learner, "POST", { mockTestType });
+      assert.equal(variant.status, 201, (await variant.json()).error);
+    }
+    const detail = await (await request(`/sets/${set.id}`, learner)).json();
+    assert.deepEqual(detail.set.readyMockTypes, ["mixed", "identification", "situational"]);
+    assert.equal(detail.set.pendingMockType, "mixed");
+    assert.equal(detail.set.mockTestVariants, undefined);
+
+    const startIdentification = () => request("/assessments", learner, "POST", {
+      setId: set.id, mode: "mock", format: "expanded", mockTestType: "identification",
+    });
+    assert.equal((await startIdentification()).status, 409);
+    const completed = await request(`/assessments/${view.id}/submit`, learner, "POST", {
+      answers: selections(view, view.questions.map(() => "A")),
+    });
+    assert.equal(completed.status, 201);
+    const next = await startIdentification();
+    assert.equal(next.status, 201);
+    const identification: AttemptView = await next.json();
+    assert.equal(identification.questions.length, 50);
+    assert.equal(identification.questions[0].prompt, "Question 51");
   });
 
   await t.test("short quizzes keep their issued questions and award the correct fraction of full points", async () => {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { cleanPlainText } from "../src/lib/studyLogic";
 import type { CardRecord, StudySetRecord } from "./store";
-import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MOCK_QUESTIONS } from "../src/lib/quizFormat";
+import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MOCK_QUESTIONS, type MockTestType } from "../src/lib/quizFormat";
 
 const text = (limit: number) => z.string().max(limit).transform(cleanPlainText).pipe(z.string().min(1));
 export const comparable = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -35,16 +35,31 @@ export type MockTest = z.infer<typeof mockTestSchema>;
 
 export const QUIZ_DIFFICULTY_VERSION = 1;
 
-export function hasCurrentQuizBank(set: StudySetRecord, mode: "test" | "mock") {
+export function mockBank(set: StudySetRecord, type: MockTestType) {
+  return type === "mixed" ? { questions: set.mockTest, version: set.mockQuizVersion } : set.mockTestVariants?.[type];
+}
+
+export function hasCurrentQuizBank(set: StudySetRecord, mode: "test" | "mock", type: MockTestType = "mixed") {
+  if (mode === "mock") {
+    const bank = mockBank(set, type);
+    return bank?.questions?.length === MOCK_QUESTIONS && bank.version === QUIZ_DIFFICULTY_VERSION;
+  }
   const practiceCount = set.generatedTest?.length ?? 0;
-  return mode === "mock" ? set.mockTest?.length === MOCK_QUESTIONS && set.mockQuizVersion === QUIZ_DIFFICULTY_VERSION :
-    practiceCount >= MIN_PRACTICE_QUESTIONS && practiceCount <= MAX_PRACTICE_QUESTIONS &&
-      set.practiceQuizVersion === QUIZ_DIFFICULTY_VERSION;
+  return practiceCount >= MIN_PRACTICE_QUESTIONS && practiceCount <= MAX_PRACTICE_QUESTIONS &&
+    set.practiceQuizVersion === QUIZ_DIFFICULTY_VERSION;
+}
+
+function completeCards(set: StudySetRecord, cards: CardRecord[]) {
+  return cards.filter(card => card.setId === set.id && card.term.trim() && card.definition.trim());
+}
+
+export function identificationTermCount(set: StudySetRecord, cards: CardRecord[]) {
+  return new Set(completeCards(set, cards).map(card => comparable(card.term))).size;
 }
 
 export function assessmentSource(set: StudySetRecord, cards: CardRecord[]): string {
   const notes = set.studySource?.text.trim();
-  const terms = cards.filter(card => card.setId === set.id && card.term.trim() && card.definition.trim())
+  const terms = completeCards(set, cards)
     .map(card => `${card.term}: ${card.definition}`).join("\n");
   return [notes, terms].filter(Boolean).join("\n\n");
 }

@@ -2,7 +2,6 @@ import { Readable } from "node:stream";
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 
-export const MAX_UPLOAD_PAGES = 80;
 const PDF_TRANSCRIPTION_BATCH_PAGES = 10;
 const MAX_PPTX_TEXT_BYTES = 4 * 1024 * 1024;
 const MAX_PPTX_ENTRIES = 5_000;
@@ -16,13 +15,18 @@ export class UploadContentError extends Error {}
 
 export interface ExtractedSourcePayload {
   textParts: string[];
-  pdfFiles: { name: string; base64: string }[];
-  slideImages?: { name: string; mimeType: string; base64: string }[];
+  documents?: UploadedDocument[];
 }
+
+export type SlideImage = { name: string; mimeType: string; base64: string };
+export type PdfBatch = { first: number; last: number; base64: string };
+export type UploadedDocument =
+  | { name: string; kind: "page"; batches: PdfBatch[] }
+  | { name: string; kind: "slide"; slides: { number: number; text: string; images: SlideImage[] }[] };
 
 const xmlEntities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
-function slideText(xml: string): string {
+function paragraphText(xml: string): string {
   const paragraphs = [...xml.matchAll(/<a:p(?:\s[^>]*)?>([\s\S]*?)<\/a:p>/g)].map(match => match[1]);
   return (paragraphs.length ? paragraphs : [xml]).map(paragraph =>
     [...paragraph.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>|<a:br\b[^>]*>/g)]
@@ -34,12 +38,21 @@ function slideText(xml: string): string {
   ).map(text => text.trim()).filter(Boolean).join("\n");
 }
 
+function slideText(xml: string) {
+  return xml.split(/(<a:tbl\b[\s\S]*?<\/a:tbl>)/g).map(part => {
+    if (!part.startsWith("<a:tbl")) return paragraphText(part);
+    const rows = [...part.matchAll(/<a:tr\b[^>]*>([\s\S]*?)<\/a:tr>/g)];
+    return rows.map(([, row]) => [...row.matchAll(/<a:tc\b[^>]*>([\s\S]*?)<\/a:tc>/g)]
+      .map(([, cell]) => paragraphText(cell).replace(/\n/g, " ")).join(" | ")).join("\n");
+  }).filter(Boolean).join("\n");
+}
+
 function extractTrailingNumber(filename: string): number {
   const match = filename.match(/(\d+)\.xml$/);
   return match ? Number(match[1]) : 0;
 }
 
-async function extractPptxText(buffer: Buffer, filename: string): Promise<{ text: string; images: NonNullable<ExtractedSourcePayload["slideImages"]> }> {
+async function extractSlides(buffer: Buffer, filename: string): Promise<Extract<UploadedDocument, { kind: "slide" }>["slides"]> {
   if (buffer.length < 4 || buffer.readUInt32LE(0) !== 0x04034b50) throw new UploadContentError("Invalid PowerPoint file.");
   const zip = await JSZip.loadAsync(buffer);
   const paths = Object.keys(zip.files);
@@ -54,9 +67,7 @@ async function extractPptxText(buffer: Buffer, filename: string): Promise<{ text
     .filter((name) => /^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(name))
     .sort((a, b) => extractTrailingNumber(a) - extractTrailingNumber(b));
 
-  if (!slidePaths.length || slidePaths.length > MAX_UPLOAD_PAGES || notesPaths.length > MAX_UPLOAD_PAGES) {
-    throw new UploadContentError(`PowerPoint files must have 1 to ${MAX_UPLOAD_PAGES} slides.`);
-  }
+  if (!slidePaths.length) throw new UploadContentError("The PowerPoint file has no slides.");
 
   let bytes = 0;
   async function readXml(path: string): Promise<string> {
@@ -94,52 +105,73 @@ async function extractPptxText(buffer: Buffer, filename: string): Promise<{ text
     }
     slidePaths = ordered;
   }
-  const chunks: string[] = [];
-  const images: NonNullable<ExtractedSourcePayload["slideImages"]> = [];
+  const slides: Awaited<ReturnType<typeof extractSlides>> = [];
   let imageBytes = 0;
   for (const [index, path] of slidePaths.entries()) {
     const number = index + 1;
     const slide = await readXml(path);
-    const text = slideText(slide);
-    if (text) chunks.push(`Slide ${number}:\n${text}`);
+    const parts = [slideText(slide)];
+    const images: SlideImage[] = [];
+    const unit = { number, text: "", images };
+    slides.push(unit);
     const relPath = `ppt/slides/_rels/slide${extractTrailingNumber(path)}.xml.rels`;
-    if (!zip.file(relPath)) continue;
     const embedded = new Set([...slide.matchAll(/<(?:[\w.-]+:)?blip\b([^>]+)>/g)]
       .map(match => attribute(match[1], "[\\w.-]+:embed")));
-    const xml = await readXml(relPath);
+    const xml = zip.file(relPath) ? await readXml(relPath) : "";
     for (const [, attrs] of xml.matchAll(relationshipTag)) {
-      if (!embedded.has(attribute(attrs, "Id") ?? "") || !attribute(attrs, "Type")?.endsWith("/image") ||
-        attribute(attrs, "TargetMode")?.toLowerCase() === "external") continue;
+      const targetPath = attribute(attrs, "Target");
+      const type = attribute(attrs, "Type");
+      if (attribute(attrs, "TargetMode")?.toLowerCase() === "external") continue;
+      const notes = targetPath?.match(/^(?:\.\.\/|\/ppt\/)(notesSlides\/notesSlide\d+\.xml)$/)?.[1];
+      if (type?.endsWith("/notesSlide") && notes) {
+        const text = slideText(await readXml(`ppt/${notes}`));
+        if (text) parts.push(`Speaker notes:\n${text}`);
+      }
+      const diagram = targetPath?.match(/^(?:\.\.\/|\/ppt\/)(diagrams\/data\d+\.xml|charts\/chart\d+\.xml)$/)?.[1];
+      if (diagram && (type?.endsWith("/diagramData") || type?.endsWith("/chart"))) {
+        const drawing = await readXml(`ppt/${diagram}`);
+        const labels = slideText(drawing);
+        const values = [...drawing.matchAll(/<c:v\b[^>]*>([^<]+)<\/c:v>/g)].map(([, value]) =>
+          paragraphText(`<a:t>${value}</a:t>`)).filter(Boolean);
+        const content = [labels, values.join(" | ")].filter(Boolean).join("\n");
+        if (content) parts.push(`Diagram or chart content:\n${content}`);
+      }
+      if (!embedded.has(attribute(attrs, "Id") ?? "") || !type?.endsWith("/image")) continue;
       const target = attribute(attrs, "Target")?.match(/^(?:\.\.\/media\/|\/ppt\/media\/)([^/\\]+)$/)?.[1];
       if (!target) continue;
       const mimeType = /\.png$/i.test(target) ? "image/png" : /\.jpe?g$/i.test(target) ? "image/jpeg" : /\.webp$/i.test(target) ? "image/webp" : null;
       if (!mimeType) throw new UploadContentError("This PowerPoint contains an unsupported slide image. Export the presentation as PDF and try again.");
       const image = zip.file(`ppt/media/${target}`);
       if (!image) throw new UploadContentError("A slide image is missing from the PowerPoint file.");
-      const parts: Buffer[] = [];
+      const imageParts: Buffer[] = [];
       for await (const part of new Readable().wrap(image.nodeStream("nodebuffer"))) {
         const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
         imageBytes += chunk.length;
         if (imageBytes > 25 * 1024 * 1024) throw new UploadContentError("PowerPoint slide images exceed the 25 MB extraction limit. Split the presentation and try again.");
-        parts.push(chunk);
+        imageParts.push(chunk);
       }
-      images.push({ name: `${filename}, slide ${number}`, mimeType, base64: Buffer.concat(parts).toString("base64") });
+      images.push({ name: `${filename}, slide ${number}`, mimeType, base64: Buffer.concat(imageParts).toString("base64") });
     }
+    if (!xml && notesPaths.includes(`ppt/notesSlides/notesSlide${extractTrailingNumber(path)}.xml`)) {
+      const notes = slideText(await readXml(`ppt/notesSlides/notesSlide${extractTrailingNumber(path)}.xml`));
+      if (notes) parts.push(`Speaker notes:\n${notes}`);
+    }
+    unit.text = parts.filter(Boolean).join("\n\n");
   }
-  for (const path of notesPaths) {
-    const text = slideText(await readXml(path));
-    if (text) chunks.push(`Speaker Notes ${extractTrailingNumber(path)}:\n${text}`);
-  }
+  return slides;
+}
 
-  return { text: chunks.join("\n\n").trim(), images };
+export async function pdfBatch(pdf: PDFDocument, start: number, end: number, first = start + 1): Promise<PdfBatch> {
+  const batch = await PDFDocument.create();
+  const copied = await batch.copyPages(pdf, Array.from({ length: end - start }, (_, i) => start + i));
+  for (const page of copied) batch.addPage(page);
+  return { first, last: first + copied.length - 1, base64: await batch.saveAsBase64() };
 }
 
 export async function extractFromUploadedFiles(
   files: { originalname: string; buffer: Buffer }[]
 ): Promise<ExtractedSourcePayload> {
-  const textParts: string[] = [];
-  const pdfFiles: { name: string; base64: string }[] = [];
-  const slideImages: NonNullable<ExtractedSourcePayload["slideImages"]> = [];
+  const documents: UploadedDocument[] = [];
 
   for (const file of files) {
     const lower = file.originalname.toLowerCase();
@@ -147,26 +179,19 @@ export async function extractFromUploadedFiles(
       if (file.buffer.subarray(0, 5).toString("ascii") !== "%PDF-") throw new UploadContentError("Invalid PDF file.");
       const pdf = await PDFDocument.load(file.buffer, { throwOnInvalidObject: true, updateMetadata: false });
       const pages = pdf.getPageCount();
-      if (pages < 1 || pages > MAX_UPLOAD_PAGES) {
-        throw new UploadContentError(`PDFs must have 1 to ${MAX_UPLOAD_PAGES} pages.`);
-      }
+      if (pages < 1) throw new UploadContentError("The PDF has no pages.");
+      const batches: PdfBatch[] = [];
       for (let start = 0; start < pages; start += PDF_TRANSCRIPTION_BATCH_PAGES) {
         const end = Math.min(start + PDF_TRANSCRIPTION_BATCH_PAGES, pages);
-        const batch = await PDFDocument.create();
-        const copied = await batch.copyPages(pdf, Array.from({ length: end - start }, (_, i) => start + i));
-        for (const page of copied) batch.addPage(page);
-        pdfFiles.push({ name: `${file.originalname} (pages ${start + 1}–${end})`, base64: await batch.saveAsBase64() });
+        batches.push(await pdfBatch(pdf, start, end));
       }
+      documents.push({ name: file.originalname, kind: "page", batches });
     } else if (lower.endsWith(".pptx")) {
-      const { text, images } = await extractPptxText(file.buffer, file.originalname);
-      slideImages.push(...images);
-      if (text) {
-        textParts.push(`Presentation (${file.originalname}):\n${text}`);
-      }
+      documents.push({ name: file.originalname, kind: "slide", slides: await extractSlides(file.buffer, file.originalname) });
     } else {
       throw new UploadContentError("Upload a PDF or PowerPoint file.");
     }
   }
 
-  return { textParts, pdfFiles, slideImages };
+  return { textParts: [], documents };
 }

@@ -1,6 +1,7 @@
-import type { StudyGuideContent } from "@/src/lib/schemas";
+import type { StudyCoverage, StudyGuideContent } from "@/src/lib/schemas";
 import type { SprintEligibility } from "@/src/lib/sprint/eligibility";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
+import type { MockTestType } from "@/src/lib/quizFormat";
 
 export interface AuthUser {
   id: string;
@@ -108,6 +109,10 @@ export interface StudySetDetail {
     hasMockTest?: boolean;
     practiceQuizReady?: boolean;
     mockQuizReady?: boolean;
+    readyMockTypes?: MockTestType[];
+    pendingMockType?: MockTestType;
+    identificationTermCount?: number;
+    coverage?: StudyCoverage;
     createdAt: string;
     updatedAt: string;
   };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, ChevronDown, Copy, KeyRound, Plus, RefreshCw, UsersRound } from "lucide-react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
+import { GroupMockPanel } from "@/src/components/GroupMockPanel";
 import type { StudyGroupDetail, StudyGroupSummary } from "@/src/types/api";
 
 const groupsApi = "/api/study-groups";
@@ -237,6 +238,7 @@ export function StudyGroupView({ groupId, onBack }: { groupId: string; onBack: (
       {group && (
         <>
           <h1 className="break-words text-2xl font-bold tracking-tight">{group.name}</h1>
+          <GroupMockPanel url={`${url}/mock-round`} isOwner={group.isOwner} />
 
           {inviteCode && (
             <section aria-labelledby="invite-friends" className={`${surface} space-y-3`}>

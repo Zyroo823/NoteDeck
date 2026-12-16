@@ -3,6 +3,7 @@ export interface StudyCardItem {
   term: string;
   definition: string;
   position: number;
+  sourceGroup?: number;
 }
 
 export interface UploadFileCandidate {

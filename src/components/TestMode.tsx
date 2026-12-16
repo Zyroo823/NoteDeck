@@ -4,11 +4,11 @@ import { MatchBoard } from "./MatchBoard";
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import type { AssessmentMode, AttemptView } from "@/src/types/assessment";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
-import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS } from "@/src/lib/quizFormat";
+import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, type MockTestType } from "@/src/lib/quizFormat";
 
 const { panel, muted, primary } = assessmentStyles;
 
-type Recovery = { message: string; action: "load" | "restart" | "retry" };
+type Recovery = { message: string; action: "load" | "restart" | "retry" | "refresh" };
 
 class AttemptRequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -54,9 +54,10 @@ function QuizClock({ startedAt }: { startedAt: string }) {
   </span>;
 }
 
-export function AssessmentSession({ setId, title, active, mode, readyBank = false,
+export function AssessmentSession({ setId, title, active, mode, readyBank = false, mockConfig,
   preferences = defaultAccountSettings, onAttemptSaved }: {
   setId: string; title: string; active: boolean; mode: AssessmentMode; readyBank?: boolean; onAttemptSaved: () => void;
+  mockConfig?: { readyMockTypes?: MockTestType[]; pendingMockType?: MockTestType; identificationTermCount?: number };
   preferences?: Pick<AccountSettings, "quizQuestionCount" | "quizTimer">;
 }) {
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
@@ -64,7 +65,9 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const [pending, setPending] = useState<"loading" | "submitting" | "verifying" | null>(null);
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [missing, setMissing] = useState(false);
-  const [createdMock, setCreatedMock] = useState(false);
+  const [preparedPractice, setPreparedPractice] = useState(false);
+  const [preparedMockTypes, setPreparedMockTypes] = useState<MockTestType[]>([]);
+  const [mockType, setMockType] = useState(mockConfig?.pendingMockType ?? "mixed");
   const [generatingMock, setGeneratingMock] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [questionCount, setQuestionCount] = useState(preferences.quizQuestionCount);
@@ -78,7 +81,13 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const mock = mode === "mock";
   const match = mode === "match";
   const activity = match ? "Match" : mock ? "Mock Test" : "Practice Test";
-  const needsGeneration = !match && !readyBank && !createdMock && (showSetup || !rememberedAttempt(setId, mode));
+  const pendingMockType = attempt?.result || startingRetake ? undefined : mockConfig?.pendingMockType;
+  const hasMockBank = mockConfig?.readyMockTypes?.includes(mockType) ||
+    preparedMockTypes.includes(mockType) || (mockType === "mixed" && readyBank);
+  const quizReady = mock ? pendingMockType === mockType || hasMockBank : readyBank || preparedPractice;
+  const needsGeneration = !match && !quizReady && (showSetup || !rememberedAttempt(setId, mode));
+  const termCount = mockConfig?.identificationTermCount ?? 0;
+  const needsMoreTerms = mock && needsGeneration && mockType === "identification" && termCount < MIN_IDENTIFICATION_TERMS;
 
   const load = useCallback(async (startFresh = false, focusOnLoad = false) => {
     if (inFlight.current) return;
@@ -89,6 +98,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       setId, mode,
       ...(mode === "match" ? {} : { format: "expanded" }),
       ...(mode === "test" ? { questionCount } : {}),
+      ...(mode === "mock" ? { mockTestType: mockType } : {}),
     };
     try {
       const previousId = startFresh ? null : rememberedAttempt(setId, mode);
@@ -108,21 +118,21 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       const canRestart = !startFresh && (status === 404 || status === 410);
       setRecovery({
         message: error instanceof AttemptRequestError ? error.message : "Couldn't load the activity. Check your connection and try again.",
-        action: canRestart || startFresh ? "restart" : "load",
+        action: mode === "mock" && status === 409 ? "refresh" : canRestart || startFresh ? "restart" : "load",
       });
       focusNext.current = true;
     } finally {
       inFlight.current = false;
       setPending(null);
     }
-  }, [setId, mode, questionCount]);
+  }, [setId, mode, mockType, questionCount]);
 
   useEffect(() => {
     if (active && !showSetup && !needsGeneration && !initializing.current) {
       initializing.current = true;
-      void load(false, createdMock);
+      void load();
     }
-  }, [active, createdMock, needsGeneration, showSetup, load]);
+  }, [active, needsGeneration, showSetup, load]);
 
   useEffect(() => {
     if (active && !pending && !generatingMock && focusNext.current && stateHeading.current) {
@@ -140,10 +150,15 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       const response = await fetch(`/api/sets/${encodeURIComponent(setId)}/${mock ? "mock-test" : "practice-test"}`, {
         method: "POST",
         signal: AbortSignal.timeout(240_000),
+        ...(mock ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mockTestType: mockType }),
+        } : {}),
       });
       const body = await response.json().catch(() => null) as { ready?: boolean; error?: string } | null;
       if (!response.ok || !body?.ready) throw new AttemptRequestError(response.status, body?.error ?? `Couldn't prepare the ${activity}. Try again.`);
-      setCreatedMock(true);
+      if (mock) setPreparedMockTypes(types => [...types, mockType]);
+      else setPreparedPractice(true);
       setShowSetup(true);
     } catch (error) {
       setGenerationError(error instanceof AttemptRequestError ? error.message : "Couldn't reach the test service. Try again.");
@@ -194,13 +209,10 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
     }
   }
 
-  if (needsGeneration) {
+  if (!mock && needsGeneration) {
     return <section className={panel} aria-label={`${activity} setup`}>
       <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity}</h2>
-      <p className={`mt-1 max-w-prose text-sm ${muted}`}>
-        {mock ? "Answer 50 very hard situational and identification questions, one at a time. See explanations after you submit." :
-          "Prepare a medium-difficulty Practice Test with 20–30 questions from your saved study material."}
-      </p>
+      <p className={`mt-1 max-w-prose text-sm ${muted}`}>Prepare a medium-difficulty Practice Test with 20–30 questions from your saved study material.</p>
       <p className={`mt-2 max-w-prose text-sm ${muted}`}>AI uses this set's saved notes or flashcards to generate the questions.</p>
       {generationError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{generationError}</p>}
       <button type="button" className={`mt-4 ${primary}`} disabled={generatingMock} onClick={() => { void generate(); }}>
@@ -210,20 +222,36 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
     </section>;
   }
 
-  if (showSetup) {
+  if (showSetup || (mock && needsGeneration)) {
     return <section className={panel} aria-label={`${activity} options`}>
-      <h2 className="font-semibold">{activity} options</h2>
+      <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity} options</h2>
       <p className={`mt-1 text-sm ${muted}`}>
-        {mock ? "Very hard · 50 questions · Up to 100 Study Points." :
+        {mock ? `Very hard · ${MOCK_QUESTIONS} multiple-choice questions · Up to 100 Study Points.` :
           "Medium · 20–30 questions · Up to 45 Study Points. Shorter quizzes earn proportionally fewer points."}
         {" "}An unfinished quiz resumes with its original questions.
       </p>
       <form className="mt-3 max-w-xs space-y-2" onSubmit={(event) => {
         event.preventDefault();
+        if (needsGeneration) {
+          if (!needsMoreTerms) void generate();
+          return;
+        }
         initializing.current = true;
         setShowSetup(false);
         void load(startingRetake, true);
       }}>
+        {mock && <label className="block text-sm font-medium">
+          Question type
+          <select value={mockType} disabled={generatingMock || Boolean(pendingMockType)} onChange={(event) => {
+            setMockType(event.target.value as MockTestType);
+            setGenerationError("");
+          }} className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#0B0E17]">
+            {MOCK_TEST_TYPES.map(type => <option key={type} value={type}>{MOCK_TEST_TYPE_LABELS[type]}</option>)}
+          </select>
+        </label>}
+        {needsMoreTerms && <p className={`text-sm ${muted}`}>
+          All Identification needs {MIN_IDENTIFICATION_TERMS} distinct flashcard terms with definitions. This set has {termCount}.
+        </p>}
         {!mock && <label className="block text-sm font-medium">
           Questions
           <select value={questionCount} onChange={(event) => setQuestionCount(Number(event.target.value))}
@@ -236,7 +264,11 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
           <input type="checkbox" checked={showTimer} onChange={(event) => setShowTimer(event.target.checked)} className="size-5 accent-indigo-600" />
           Show elapsed time
         </label>
-        <button className={primary} type="submit">Start {activity}</button>
+        <button className={primary} type="submit" disabled={generatingMock || needsMoreTerms}>
+          {generatingMock ? "Generating…" : needsGeneration ? generationError ? "Retry generation" : `Prepare ${activity}` : pendingMockType ? `Resume ${activity}` : `Start ${activity}`}
+        </button>
+        {generatingMock && <p role="status" className={`text-sm ${muted}`}>Creating and checking questions.</p>}
+        {generationError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{generationError}</p>}
       </form>
     </section>;
   }
@@ -258,11 +290,14 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       </div>
       <button type="button" className={primary} onClick={() => {
         if (recovery.action === "retry") void submit();
-        else if (recovery.action === "restart" && !readyBank && !match) {
+        else if (recovery.action === "refresh") {
+          try { sessionStorage.removeItem(`notedeck-${mode}:${setId}`); } catch { /* Storage may be disabled. */ }
+          window.location.reload();
+        } else if (recovery.action === "restart" && (mock || (!quizReady && !match))) {
           setStartingRetake(true);
           setShowSetup(true);
         } else void load(recovery.action === "restart", true);
-      }}>{recovery.action === "retry" ? "Retry submission" : recovery.action === "restart" ? `Start new ${activity}` : `Reload ${activity}`}</button>
+      }}>{recovery.action === "retry" ? "Retry submission" : recovery.action === "restart" ? `Start new ${activity}` : recovery.action === "refresh" ? "Refresh Mock Test options" : `Reload ${activity}`}</button>
     </div>;
   }
 

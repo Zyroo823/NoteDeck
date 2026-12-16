@@ -9,14 +9,16 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { AssessmentError, describeAssessment, exportAssessments, loadAssessment, startAssessment, submitAssessment } from "./server/assessments";
+import { activeMockTestType, AssessmentError, describeAssessment, exportAssessments, loadAssessment, startAssessment, submitAssessment } from "./server/assessments";
 import { canPlayMatch } from "./src/lib/matchRound";
 import { prepareSprintSet } from "./src/lib/sprint/eligibility";
 import { startRound, finishRound } from "./server/match-rounds";
 import { startSprintRound, finishSprintRound } from "./server/sprint-rounds";
 import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
 import { readWallet } from "./server/wallet";
-import { assessmentSource, hasCurrentQuizBank, QUIZ_DIFFICULTY_VERSION } from "./server/generated-test";
+import { closeGroupMock, groupMockMaterial, groupMockView, parseGroupMockAction, updateGroupMock } from "./server/group-mock";
+import { assessmentSource, hasCurrentQuizBank, identificationTermCount, QUIZ_DIFFICULTY_VERSION, type MockTest } from "./server/generated-test";
+import { MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES } from "./src/lib/quizFormat";
 import { QuizBatchError, StudyGenerationError } from "./server/study-generation";
 import {
   cardInputSchema,
@@ -164,10 +166,12 @@ function publicUser(user: UserRecord) {
   };
 }
 function publicStudySet(record: StudySetRecord) {
-  const { studySource, chatTurns, pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest,
+  const { studySource, chatTurns, pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest, mockTestVariants,
     quizPreferences, practiceQuizVersion, mockQuizVersion, ...set } = record;
   return { ...set, hasGeneratedTest: Boolean(generatedTest?.length), hasMockTest: Boolean(mockTest?.length),
-    practiceQuizReady: hasCurrentQuizBank(record, "test"), mockQuizReady: hasCurrentQuizBank(record, "mock") };
+    practiceQuizReady: hasCurrentQuizBank(record, "test"), mockQuizReady: hasCurrentQuizBank(record, "mock"),
+    readyMockTypes: MOCK_TEST_TYPES.filter(type => hasCurrentQuizBank(record, "mock", type)),
+    pendingMockType: activeMockTestType(pendingMockAttempt) };
 }
 
 function isLastActiveAdmin(user: UserRecord, users: UserRecord[]): boolean {
@@ -368,8 +372,8 @@ export function createApiApp() {
     res.json({ user: publicUser(user) });
   }));
 
-  app.get("/api/profile", requireAuth, route((req: AuthedRequest, res) => {
-    const db = req.db!;
+  app.get("/api/profile", requireAuth, route(async (req: AuthedRequest, res) => {
+    const db = await settleMemberGroupMocks(req);
     const user = db.users.find(record => record.id === req.userId)!;
     res.set("Cache-Control", "private, no-store");
     res.json(studyProfile(db, user));
@@ -530,7 +534,7 @@ export function createApiApp() {
     const sections = {
       folders: (db.folders ?? []).filter((record) => record.userId === user.id),
       studyGroups: studyGroupsForUser(db, user.id).map(({ id, name, ownerId, createdAt }) => ({ id, name, isOwner: ownerId === user.id, createdAt })),
-      studySets: studySets.map(({ pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest, ...set }) => set),
+      studySets: studySets.map(({ pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest, mockTestVariants, ...set }) => set),
       cards: db.cards.filter((record) => setIds.has(record.setId)),
       studyGuides: db.studyGuides.filter((record) => record.userId === user.id),
       quizAttempts: quizAttempts.map(({ evidence, ...summary }) => summary),
@@ -747,7 +751,7 @@ export function createApiApp() {
           canMatch: canPlayMatch(cards),
           sprintEligibility: prepareSprintSet(cards).eligibility,
           canStartTest: Boolean(set.generatedTest?.length),
-          canMockTest: Boolean(set.mockTest?.length || set.studySource?.text.trim() ||
+          canMockTest: Boolean(set.mockTest?.length || set.mockTestVariants?.identification || set.mockTestVariants?.situational || set.studySource?.text.trim() ||
             cards.some(card => card.term.trim() && card.definition.trim())),
           createdAt: set.createdAt,
           updatedAt: set.updatedAt,
@@ -850,6 +854,20 @@ export function createApiApp() {
   // --- Study Groups ---
   const studyGroupWriteLimit = rateLimit("study-group-write", 20, "Too many group changes. Try again in a minute.", (req: AuthedRequest) => req.userId!);
   const studyGroupsPath = "/api/study-groups";
+  const quizGenerationInProgress = new Set<string>();
+  const quizGenerationLimit = rateLimit("generate-quiz-bank", 4, "Too many quiz generation requests. Try again in a minute.", (req: AuthedRequest) => req.userId!);
+
+  function quizGenerationFailure(error: unknown, mode: "mock" | "test"): never {
+    const batch = error instanceof QuizBatchError ? error : undefined;
+    const provider = batch?.cause ?? error;
+    const status = (provider as { status?: unknown } | null)?.status;
+    console.warn("Quiz generation failed", {
+      mode, batch: batch?.batch, accepted: batch?.received,
+      requested: batch?.requested, providerStatus: typeof status === "number" ? status : undefined,
+    });
+    if (status === 429 || status === 503) throw new AssessmentError(503, "Gemini is busy or has reached its generation limit. Wait a moment and retry.");
+    throw new AssessmentError(502, "Gemini did not return enough valid questions for the full quiz. Try again.");
+  }
 
   app.use(studyGroupsPath, requireAuth, (_req, res, next) => {
     res.set("Cache-Control", "private, no-store");
@@ -859,6 +877,79 @@ export function createApiApp() {
   function findMemberGroup(req: AuthedRequest) {
     return studyGroupsForUser(req.db!, req.userId!).find(({ id }) => id === req.params.id);
   }
+
+  async function writeGroupMock<T>(req: AuthedRequest, change: (db: DatabaseState) => { changed: boolean; value: T }) {
+    let db = req.db!;
+    for (let pass = 0; ; pass++) {
+      const { changed, value } = change(db);
+      try {
+        if (changed) await writeDb(db);
+        return value;
+      } catch (error) {
+        if (!(error instanceof StoreConflict) || pass >= 2) throw error;
+        db = await readDb();
+        if (verifySessionToken(req.cookies?.[COOKIE_NAME], db) !== req.userId) {
+          throw new AssessmentError(401, "Please log in again.");
+        }
+      }
+    }
+  }
+
+  function settleMemberGroupMocks(req: AuthedRequest) {
+    return writeGroupMock(req, db => {
+      let changed = false;
+      const now = Date.now();
+      for (const group of studyGroupsForUser(db, req.userId!)) {
+        if (closeGroupMock(db, group, now)) changed = true;
+      }
+      return { changed, value: db };
+    });
+  }
+
+  function groupMockRoute(mutate: boolean) {
+    return route(async (req: AuthedRequest, res) => {
+      const userId = req.userId!;
+      const action = mutate ? parseGroupMockAction(req.body) : undefined;
+      let preparing = false;
+      let prepared: { source: string; questions: MockTest } | undefined;
+      try {
+        if (action?.action === "create") {
+          const group = findMemberGroup(req);
+          if (!group) throw new AssessmentError(404, "Study group not found.");
+          closeGroupMock(req.db!, group, Date.now());
+          const { set, source } = groupMockMaterial(req.db!, group, userId, action);
+          if (quizGenerationInProgress.has(userId)) {
+            throw new AssessmentError(409, "A quiz is already generating. Try again shortly.");
+          }
+          quizGenerationInProgress.add(userId);
+          preparing = true;
+          const questions = await generateSavedQuiz(source, "mock", set.quizPreferences, action.mockTestType)
+            .catch(error => quizGenerationFailure(error, "mock"));
+          prepared = { source, questions };
+        }
+        const round = await writeGroupMock(req, db => {
+          const group = studyGroupsForUser(db, userId).find(entry => entry.id === req.params.id);
+          if (!group) throw new AssessmentError(404, "Study group not found.");
+          const now = Date.now();
+          const alreadyClosed = closeGroupMock(db, group, now);
+          const updated = action ? updateGroupMock(db, group, userId, action, now, prepared) : false;
+          const justClosed = updated && closeGroupMock(db, group, now);
+          return {
+            changed: alreadyClosed || updated || justClosed,
+            value: groupMockView(db, group, userId, now, req.query.questions === "1"),
+          };
+        });
+        res.json({ round });
+      } finally {
+        if (preparing) quizGenerationInProgress.delete(userId);
+      }
+    });
+  }
+
+  app.get(`${studyGroupsPath}/:id/mock-round`, groupMockRoute(false));
+  app.post(`${studyGroupsPath}/:id/mock-round`, studyGroupWriteLimit,
+    (req, res, next) => req.body?.action === "create" ? quizGenerationLimit(req, res, next) : next(),
+    groupMockRoute(true));
 
   app.get(studyGroupsPath, (req: AuthedRequest, res) => {
     const groups = studyGroupsForUser(req.db!, req.userId!).map((group) => summarizeStudyGroup(group, req.userId!));
@@ -949,6 +1040,10 @@ export function createApiApp() {
       return;
     }
     group.memberIds = group.memberIds.filter((id) => id !== req.userId);
+    if (group.mockRound && !group.mockRound.leaderboard) {
+      group.mockRound.entrants = group.mockRound.entrants.filter(entry => entry.userId !== req.userId || entry.submission);
+      closeGroupMock(req.db!, group, Date.now());
+    }
     await writeDb(req.db!);
     res.status(204).end();
   }));
@@ -960,6 +1055,7 @@ export function createApiApp() {
       return;
     }
     const db = req.db!;
+    closeGroupMock(db, group, Date.now());
     db.studyGroups = db.studyGroups?.filter(({ id }) => id !== group.id);
     await writeDb(db);
     res.status(204).end();
@@ -1031,7 +1127,7 @@ export function createApiApp() {
       });
 
     res.json({
-      set: publicStudySet(set),
+      set: { ...publicStudySet(set), identificationTermCount: identificationTermCount(set, cards) },
       creatorName: owner?.name ?? "You",
       cards,
       linkedGuideId: linkedGuide?.id ?? null,
@@ -1062,6 +1158,7 @@ export function createApiApp() {
       setId: set.id,
       term: cleanPlainText(c.term),
       definition: cleanPlainText(c.definition),
+      sourceGroup: c.sourceGroup,
       position: idx,
       isStarred: false,
       masteryStatus: "new" as const,
@@ -1406,8 +1503,8 @@ export function createApiApp() {
     const reason = result.view.awardedReason;
     return { ...result, status: reason === "expired" ? 410 : reason === "invalid_moves" ? 400 : 200 };
   }));
-  app.get("/api/points", requireAuth, route((req: AuthedRequest, res) => {
-    const wallet = readWallet(req.db!, req.userId!);
+  app.get("/api/points", requireAuth, route(async (req: AuthedRequest, res) => {
+    const wallet = readWallet(await settleMemberGroupMocks(req), req.userId!);
     const day = new Date().toISOString().slice(0,10);
     const todayEarned = wallet.transactions.reduce((sum,t) => sum + (t.kind !== "purchase" && t.createdAt.startsWith(day) ? t.amount : 0),0);
     res.set("Cache-Control","private, no-store").json({ balance: wallet.availablePoints, todayEarned,
@@ -1415,9 +1512,8 @@ export function createApiApp() {
   }));
   app.post("/api/assessments/:id/submit", assessmentWrite((data, req) => submitAssessment(data, req.params.id, req.body)));
 
-  const quizGenerationInProgress = new Set<string>();
   app.post(["/api/sets/:id/mock-test", "/api/sets/:id/practice-test"], requireAuth,
-    rateLimit("generate-quiz-bank", 4, "Too many quiz generation requests. Try again in a minute.", (req: AuthedRequest) => req.userId!),
+    quizGenerationLimit,
     route(async (req: AuthedRequest, res) => {
       res.set("Cache-Control", "private, no-store");
       const userId = req.userId!;
@@ -1426,8 +1522,14 @@ export function createApiApp() {
       const set = initial.studySets.find(s => s.id === setId);
       if (!set) throw new AssessmentError(404, "Study set not found.");
       const mock = req.path.replace(/\/$/, "").toLowerCase().endsWith("/mock-test");
-      const ready = (record: StudySetRecord) => hasCurrentQuizBank(record, mock ? "mock" : "test");
+      const requestedType = mock ? req.body?.mockTestType ?? "mixed" : "mixed";
+      const type = MOCK_TEST_TYPES.find(option => option === requestedType);
+      if (!type) throw new AssessmentError(400, "Choose a valid Mock Test question type.");
+      const ready = (record: StudySetRecord) => hasCurrentQuizBank(record, mock ? "mock" : "test", type);
       if (ready(set)) { res.json({ ready: true }); return; }
+      if (type === "identification" && identificationTermCount(set, initial.cards) < MIN_IDENTIFICATION_TERMS) {
+        throw new AssessmentError(422, `All Identification requires at least ${MIN_IDENTIFICATION_TERMS} distinct flashcard terms with definitions.`);
+      }
       const source = assessmentSource(set, initial.cards);
       if (!source) throw new AssessmentError(422, "Add at least one complete term and definition or readable study notes.");
       if (quizGenerationInProgress.has(userId)) {
@@ -1436,18 +1538,9 @@ export function createApiApp() {
       quizGenerationInProgress.add(userId);
       try {
         const generated = await (mock
-          ? generateSavedQuiz(source, "mock", set.quizPreferences).then(mockTest => ({ mockTest, mockQuizVersion: QUIZ_DIFFICULTY_VERSION }))
-          : generateSavedQuiz(source, "test", set.quizPreferences).then(generatedTest => ({ generatedTest, practiceQuizVersion: QUIZ_DIFFICULTY_VERSION }))).catch((error: unknown) => {
-          const batch = error instanceof QuizBatchError ? error : undefined;
-          const provider = batch?.cause ?? error;
-          const status = (provider as { status?: unknown } | null)?.status;
-          console.warn("Quiz generation failed", {
-            mode: mock ? "mock" : "test", batch: batch?.batch, accepted: batch?.received,
-            requested: batch?.requested, providerStatus: typeof status === "number" ? status : undefined,
-          });
-          if (status === 429 || status === 503) throw new AssessmentError(503, "Gemini is busy or has reached its generation limit. Wait a moment and retry.");
-          throw new AssessmentError(502, "Gemini did not return enough valid questions for the full quiz. Try again.");
-        });
+          ? generateSavedQuiz(source, "mock", set.quizPreferences, type).then(mockTest => ({ mockTest, mockQuizVersion: QUIZ_DIFFICULTY_VERSION }))
+          : generateSavedQuiz(source, "test", set.quizPreferences).then(generatedTest => ({ generatedTest, practiceQuizVersion: QUIZ_DIFFICULTY_VERSION })))
+          .catch(error => quizGenerationFailure(error, mock ? "mock" : "test"));
 
         for (let pass = 0; ; pass++) {
           const snapshot = await readDb();
@@ -1461,7 +1554,14 @@ export function createApiApp() {
           if (assessmentSource(current, data.cards) !== source) {
             throw new AssessmentError(409, "Your study material changed. Prepare the quiz again.");
           }
-          Object.assign(current, generated);
+          if ("mockTest" in generated && type !== "mixed") {
+            current.mockTestVariants = {
+              ...current.mockTestVariants,
+              [type]: { questions: generated.mockTest, version: generated.mockQuizVersion },
+            };
+          } else {
+            Object.assign(current, generated);
+          }
           try {
             await save();
           } catch (error) {
@@ -1565,10 +1665,10 @@ export function createApiApp() {
           });
           return;
         }
-        sourcePayload = { textParts: [cleanPlainText(parsedText.data.text)], pdfFiles: [] };
+        sourcePayload = { textParts: [cleanPlainText(parsedText.data.text)] };
       }
 
-      if (!sourcePayload.textParts.some(Boolean) && !sourcePayload.pdfFiles.length && !sourcePayload.slideImages?.length) {
+      if (!sourcePayload.textParts.some(Boolean) && !sourcePayload.documents?.length) {
         res.status(400).json({ error: "Could not find readable text in the source." });
         return;
       }
@@ -1597,13 +1697,14 @@ export function createApiApp() {
 
       void (async () => {
         try {
-          const studySource = await captureStudySource(sourcePayload);
-          const result = await generateStudyMaterials(studySource, req.generationPreferences!, async (stepMessage) => {
+          const onStage = async (stepMessage: string) => {
             if (!await updateGenerationJob(userId, jobId, { stepMessage })) throw new Error("Generation was cancelled.");
-          });
+          };
+          const { studySource, documents } = await captureStudySource(sourcePayload, onStage);
+          const result = await generateStudyMaterials(studySource, req.generationPreferences!, onStage, documents);
           await updateGenerationJob(userId, jobId, {
             status: "done", stepMessage: "Ready to review", previewResult: result.preview, generatedTest: result.generatedTest,
-            practiceQuizVersion: QUIZ_DIFFICULTY_VERSION, studySource,
+            practiceQuizVersion: result.generatedTest ? QUIZ_DIFFICULTY_VERSION : undefined, studySource,
           });
         } catch (error) {
           await updateGenerationJob(userId, jobId, {
@@ -1662,6 +1763,11 @@ export function createApiApp() {
     const setId = `set-${crypto.randomUUID()}`;
     const guideId = `guide-${crypto.randomUUID()}`;
     const cleanTitle = cleanPlainText(parsed.data.title);
+    const cards = parsed.data.cards ?? job.previewResult?.cards;
+    if (!cards?.length) {
+      res.status(400).json({ error: "Keep at least one flashcard." });
+      return;
+    }
 
     db.studySets.push({
       id: setId,
@@ -1670,6 +1776,7 @@ export function createApiApp() {
       title: cleanTitle,
       sourceType: "ai",
       studySource: job.studySource,
+      coverage: job.previewResult?.coverage,
       generatedTest: job.generatedTest,
       practiceQuizVersion: job.practiceQuizVersion,
       quizPreferences: job.quizPreferences,
@@ -1678,11 +1785,12 @@ export function createApiApp() {
     });
 
     db.cards.push(
-      ...parsed.data.cards.map((c, idx) => ({
+      ...cards.map((c, idx) => ({
         id: `card-${crypto.randomUUID()}`,
         setId,
         term: cleanPlainText(c.term),
         definition: cleanPlainText(c.definition),
+        sourceGroup: c.sourceGroup,
         position: idx,
         isStarred: false,
         masteryStatus: "new" as const,

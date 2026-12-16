@@ -38,7 +38,7 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
           setTitle(data.set.title);
           setCards(
             data.cards.length > 0
-              ? data.cards.map((c) => ({ term: c.term, definition: c.definition }))
+              ? data.cards.map((c) => ({ term: c.term, definition: c.definition, sourceGroup: c.sourceGroup }))
               : [{ term: "", definition: "" }]
           );
         }

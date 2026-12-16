@@ -62,7 +62,7 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
           className="min-h-11 font-semibold text-indigo-700 hover:underline dark:text-indigo-300">Try again</button>
       </div>
     ) : set && preferences ? (
-      <AssessmentSession setId={set.id} title={set.title} active mode="mock" readyBank={set.mockQuizReady}
+      <AssessmentSession setId={set.id} title={set.title} active mode="mock" readyBank={set.mockQuizReady} mockConfig={set}
         preferences={preferences} onAttemptSaved={onAttemptSaved} />
     ) : (
       <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading study set…</p>

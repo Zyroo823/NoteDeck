@@ -98,12 +98,13 @@ export function resolveAccountSettings(saved?: Partial<AccountSettings>): Accoun
 
 export const cardInputSchema = z.object({
   term: z.string().trim().min(1, "Term is required").max(300, "Term is too long"),
-  definition: z.string().trim().min(1, "Definition is required").max(2000, "Definition is too long"),
+  definition: z.string().trim().min(1, "Definition is required"),
+  sourceGroup: z.number().int().nonnegative().optional(),
 });
 
 export const studySetInputSchema = z.object({
   title: z.string().trim().min(1, "Set title is required").max(160, "Set title is too long"),
-  cards: z.array(cardInputSchema).min(1, "Add at least one flashcard").max(200, "Maximum 200 cards per set"),
+  cards: z.array(cardInputSchema).min(1, "Add at least one flashcard"),
 });
 
 export const folderNameSchema = z.string().trim().min(1, "Enter a folder name.").max(80, "Use 80 characters or fewer.");
@@ -131,7 +132,7 @@ export const studyGuideConceptSchema = z.object({
 export const studyGuideContentSchema = z.object({
   summary: z.string().trim().min(1, "Summary is required").max(5000, "Summary is too long"),
   key_concepts: z.array(studyGuideConceptSchema).min(1, "Add at least one key concept"),
-  important_terms: z.array(z.string().trim().min(1).max(200)).max(200),
+  important_terms: z.array(z.string().trim().min(1).max(300)),
 });
 
 export const updateGuideSchema = z.object({
@@ -139,10 +140,29 @@ export const updateGuideSchema = z.object({
   content: studyGuideContentSchema,
 });
 
+const coverageSchema = z.object({
+  totalCards: z.number().int().nonnegative(),
+  files: z.array(z.object({
+    name: z.string(),
+    kind: z.enum(["page", "slide"]),
+    count: z.number().int().positive(),
+    groups: z.array(z.object({
+      id: z.number().int().nonnegative(),
+      topic: z.string(),
+      from: z.number().int().positive(),
+      to: z.number().int().positive(),
+      cards: z.number().int().nonnegative(),
+    })),
+    noCards: z.array(z.number().int().positive()),
+    duplicatesOnly: z.array(z.number().int().positive()),
+  })),
+});
+
 export const aiGenerationOutputSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(160),
-  cards: z.array(cardInputSchema).min(1, "At least one card is required").max(200),
+  cards: z.array(cardInputSchema).min(1, "At least one card is required"),
   study_guide: studyGuideContentSchema,
+  coverage: coverageSchema.optional(),
 });
 
 export const NOTIFICATION_INBOX_LIMIT = 30;
@@ -168,7 +188,7 @@ export const pastedTextSchema = z.object({
 
 export const saveGeneratedResultSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(160),
-  cards: z.array(cardInputSchema).min(1, "Keep at least one flashcard").max(200),
+  cards: z.array(cardInputSchema).min(1, "Keep at least one flashcard").optional(),
   study_guide: studyGuideContentSchema,
 });
 
@@ -181,4 +201,5 @@ export type StudyGuideConcept = z.infer<typeof studyGuideConceptSchema>;
 export type StudyGuideContent = z.infer<typeof studyGuideContentSchema>;
 export type UpdateGuideInput = z.infer<typeof updateGuideSchema>;
 export type AiGenerationOutput = z.infer<typeof aiGenerationOutputSchema>;
+export type StudyCoverage = z.infer<typeof coverageSchema>;
 export type SaveGeneratedResultInput = z.infer<typeof saveGeneratedResultSchema>;

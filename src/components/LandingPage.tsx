@@ -22,7 +22,7 @@ const studySteps = [
 
 const questions = [
   { question: "Can I try NoteDeck without an account?", answer: <>Yes. You can flip a sample flashcard, read a sample study guide, and answer a practice question above. Create an account to save your own sets.</> },
-  { question: "What can I upload?", answer: <>Upload up to two PDF or PowerPoint (.pptx) files at a time. Each file can be up to 25 MB and 80 pages or slides. You can also paste text directly.</> },
+  { question: "What can I upload?", answer: <>Upload up to two PDF or PowerPoint (.pptx) files at a time. Each file can be up to 25 MB. You can also paste text directly.</> },
   { question: "Can I make flashcards myself?", answer: <>Yes. Create a flashcard set and enter your own terms and definitions.</> },
   { question: "Can I edit what AI generates?", answer: <>Yes. You can edit the generated flashcards and the study guide summary in the preview before saving.</> },
   { question: "What does Ask AI use to answer questions?", answer: <>Ask AI uses the source text saved with your generated set and its list of terms. For a set you made manually, it uses your flashcards.</> },

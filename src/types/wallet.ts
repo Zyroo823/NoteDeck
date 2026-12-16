@@ -18,7 +18,7 @@ interface PointEntry {
 }
 
 export type PointTransaction = PointEntry & (
-  | { kind: "test_reward" | "mock_test_reward" | "match_reward" | "sprint_reward"; setId: string }
+  | { kind: "test_reward" | "mock_test_reward" | "match_reward" | "sprint_reward" | "group_mock_bonus"; setId: string }
   | { kind: "purchase"; itemName: string }
 );
 
