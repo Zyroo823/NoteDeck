@@ -18,7 +18,7 @@ import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
 import { readWallet } from "./server/wallet";
 import { closeGroupMock, groupMockMaterial, groupMockView, parseGroupMockAction, updateGroupMock } from "./server/group-mock";
 import { assessmentSource, hasCurrentQuizBank, identificationTermCount, PRACTICE_QUIZ_VERSION, QUIZ_DIFFICULTY_VERSION, type MockTest } from "./server/generated-test";
-import { MAX_PRACTICE_QUESTIONS, MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES, practiceCards } from "./src/lib/quizFormat";
+import { MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES, practiceCards } from "./src/lib/quizFormat";
 import { addGeneratedCard, QuizBatchError, StudyGenerationError } from "./server/study-generation";
 import {
   cardInputSchema,
@@ -1547,7 +1547,7 @@ export function createApiApp() {
       try {
         const generated = await (mock
           ? generateSavedQuiz(source, "mock", set.quizPreferences, type).then(mockTest => ({ mockTest, mockQuizVersion: QUIZ_DIFFICULTY_VERSION }))
-          : generateSavedQuiz(source, "test", set.quizPreferences, Math.min(MAX_PRACTICE_QUESTIONS, currentCards(initial.cards).length))
+          : generateSavedQuiz(currentCards(initial.cards), "test", set.quizPreferences)
             .then(generatedTest => ({ generatedTest, practiceQuizVersion: PRACTICE_QUIZ_VERSION })))
           .catch(error => quizGenerationFailure(error, mock ? "mock" : "test"));
 

@@ -5,7 +5,7 @@ import type { CardRecord, QuizAttemptRecord, StudySetRecord } from "./store";
 import type { openStudyData } from "./study-data";
 import { hasCurrentQuizBank, mockBank, type GeneratedTest, type MockTest } from "./generated-test";
 import { pointsEarnedForAttempt, rewardAssessment, type PointTransactionRecord } from "./wallet";
-import { MAX_PRACTICE_QUESTIONS, MOCK_QUESTIONS, MOCK_TEST_TYPES, type MockTestType } from "../src/lib/quizFormat";
+import { PRACTICE_FULL_REWARD_QUESTIONS, MOCK_QUESTIONS, MOCK_TEST_TYPES, type MockTestType } from "../src/lib/quizFormat";
 
 type StudyData = ReturnType<typeof openStudyData>["data"];
 const pendingAttemptFields = { test: "pendingAssessment", mock: "pendingMockAttempt", match: "pendingMatchAttempt" } as const;
@@ -57,7 +57,7 @@ export function issueGeneratedTest(test: GeneratedTest | MockTest): IssuedAttemp
 const startInput = z.strictObject({
   setId: z.string().min(1).max(256),
   mode: z.enum(["test", "mock", "match"]).default("test"),
-  questionCount: z.number().int().min(1).max(MAX_PRACTICE_QUESTIONS).optional(),
+  questionCount: z.number().int().min(1).optional(),
   format: z.literal("expanded").optional(),
   mockTestType: z.enum(MOCK_TEST_TYPES).optional(),
 });
@@ -100,7 +100,7 @@ export function startAssessment(data: StudyData, body: unknown) {
     id: randomUUID(), version: 1, startedAt: new Date().toISOString(),
     source, ...(mock ? { mockTestType: type } : {}),
     questions: shortened ? shuffled(issuedQuestions).slice(0, count) : issuedQuestions,
-    ...(!mock && expanded ? { bankSize: MAX_PRACTICE_QUESTIONS } : shortened ? { bankSize: issuedQuestions.length } : {}),
+    ...(!mock && expanded ? { bankSize: Math.max(PRACTICE_FULL_REWARD_QUESTIONS, issuedQuestions.length) } : shortened ? { bankSize: issuedQuestions.length } : {}),
   };
   set[field] = issued;
   return { view: attemptView(set.id, issued), created: true };

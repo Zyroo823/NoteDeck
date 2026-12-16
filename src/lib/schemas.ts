@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS } from "./quizFormat";
+import { MIN_PRACTICE_QUESTIONS } from "./quizFormat";
 
 export const matchStartSchema = z.strictObject({ setId: z.string().min(1).max(256) });
 export const matchFinishSchema = z.strictObject({ moves: z.array(z.strictObject({ a: z.uuid(), b: z.uuid() })).max(60) });
@@ -58,7 +58,7 @@ export const generationPreferencesSchema = z.strictObject({
 });
 
 export type GenerationPreferences = z.infer<typeof generationPreferencesSchema>;
-export const quizQuestionCountSchema = z.number().int().min(MIN_PRACTICE_QUESTIONS).max(MAX_PRACTICE_QUESTIONS);
+export const quizQuestionCountSchema = z.number().int().min(MIN_PRACTICE_QUESTIONS);
 
 export const accountSettingsSchema = z.strictObject({
   theme: z.enum(["system", "light", "dark"]),

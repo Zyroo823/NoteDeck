@@ -10,7 +10,7 @@ import { MAX_ASSISTANT_ANSWER, type AssistantRequest } from "../src/chatbot/assi
 import { answerStudyPointsFaq, assistantKnowledge } from "../src/chatbot/knowledge";
 import { pdfBatch, type ExtractedSourcePayload, type PdfBatch } from "./extract";
 import type { StudySource } from "./store";
-import type { MockTestType } from "../src/lib/quizFormat";
+import type { MockTestType, PracticeCard } from "../src/lib/quizFormat";
 
 const GENERATION_MODEL = "gemini-4-hydrogen";
 const QUIZ_MODEL = "gemini-3.5-flash";
@@ -96,10 +96,10 @@ function askStudyJson(model = GENERATION_MODEL): AskStudyJson {
 }
 
 export function generateSavedQuiz(source: string, mode: "mock", preferences?: GenerationPreferences, type?: MockTestType): Promise<MockTest>;
-export function generateSavedQuiz(source: string, mode: "test", preferences: GenerationPreferences | undefined, count: number): Promise<GeneratedTest>;
-export function generateSavedQuiz(source: string, mode: "test" | "mock", preferences?: GenerationPreferences, option?: MockTestType | number) {
-  return mode === "mock" ? buildQuizBank(askStudyJson(QUIZ_MODEL), source, "mock", preferences, typeof option === "string" ? option : undefined) :
-    buildQuizBank(askStudyJson(QUIZ_MODEL), source, "test", preferences, typeof option === "number" ? option : 1);
+export function generateSavedQuiz(source: PracticeCard[], mode: "test", preferences?: GenerationPreferences): Promise<GeneratedTest>;
+export function generateSavedQuiz(source: string | PracticeCard[], mode: "test" | "mock", preferences?: GenerationPreferences, type?: MockTestType) {
+  return typeof source === "string" ? buildQuizBank(askStudyJson(QUIZ_MODEL), source, "mock", preferences, type) :
+    buildQuizBank(askStudyJson(QUIZ_MODEL), source, "test", preferences);
 }
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;

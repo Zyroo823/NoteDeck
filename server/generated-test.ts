@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { cleanPlainText } from "../src/lib/studyLogic";
 import type { CardRecord, StudySetRecord } from "./store";
-import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MOCK_QUESTIONS, type MockTestType } from "../src/lib/quizFormat";
+import { MIN_PRACTICE_QUESTIONS, MOCK_QUESTIONS, type MockTestType } from "../src/lib/quizFormat";
 
 const text = (limit: number) => z.string().max(limit).transform(cleanPlainText).pipe(z.string().min(1));
 export const comparable = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -15,7 +15,7 @@ export const quizQuestionSchema = z.strictObject({
   correctIndex: z.number().int().min(0).max(3),
 });
 
-export const generatedTestSchema = z.array(quizQuestionSchema).min(MIN_PRACTICE_QUESTIONS).max(MAX_PRACTICE_QUESTIONS).refine(
+export const generatedTestSchema = z.array(quizQuestionSchema).min(MIN_PRACTICE_QUESTIONS).refine(
   questions => new Set(questions.map(({ prompt }) => comparable(prompt))).size === questions.length,
   "Test questions must be distinct.",
 );
@@ -34,7 +34,7 @@ export const mockTestSchema = z.array(mockQuestionSchema).length(MOCK_QUESTIONS)
 export type MockTest = z.infer<typeof mockTestSchema>;
 
 export const QUIZ_DIFFICULTY_VERSION = 1;
-export const PRACTICE_QUIZ_VERSION = 2;
+export const PRACTICE_QUIZ_VERSION = 3;
 
 export function mockBank(set: StudySetRecord, type: MockTestType) {
   return type === "mixed" ? { questions: set.mockTest, version: set.mockQuizVersion } : set.mockTestVariants?.[type];
@@ -46,7 +46,7 @@ export function hasCurrentQuizBank(set: StudySetRecord, mode: "test" | "mock", t
     return bank?.questions?.length === MOCK_QUESTIONS && bank.version === QUIZ_DIFFICULTY_VERSION;
   }
   const practiceCount = set.generatedTest?.length ?? 0;
-  return practiceCount >= MIN_PRACTICE_QUESTIONS && practiceCount <= MAX_PRACTICE_QUESTIONS &&
+  return practiceCount >= MIN_PRACTICE_QUESTIONS &&
     set.practiceQuizVersion === PRACTICE_QUIZ_VERSION;
 }
 

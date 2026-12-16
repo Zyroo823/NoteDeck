@@ -273,6 +273,28 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
     assert.equal((await request("/sets/" + generatedSet + "/practice-test", owner, "POST")).status, 201);
     assert.match(latestPracticeInput, /A body that circles a planet/);
     assert(!latestPracticeInput.includes("It moves around Earth in an orbit."));
+
+    const learner = await signup("LongPractice");
+    const cards = Array.from({ length: 70 }, (_, index) => ({
+      term: `Concept ${index + 1}`, definition: `Definition for concept ${index + 1}.`,
+    }));
+    const created = await request("/sets", learner, "POST", { title: "Long Practice Test", cards });
+    assert.equal(created.status, 201);
+    const { set: { id: longSetId } } = await created.json();
+    const priorCalls = serviceCalls;
+    assert.equal((await request(`/sets/${longSetId}/practice-test`, learner, "POST")).status, 201);
+    assert.equal(serviceCalls - priorCalls, 5);
+    assert.match(latestPracticeInput, /Concept 70: Definition for concept 70/);
+    assert(!latestPracticeInput.includes("Concept 1:"));
+    const started = await request("/assessments", learner, "POST", { setId: longSetId, mode: "test", format: "expanded" });
+    assert.equal(started.status, 201);
+    const longRun: AttemptView = await started.json();
+    assert.equal(longRun.questions.length, 70);
+    const scored = await request(`/assessments/${longRun.id}/submit`, learner, "POST", {
+      answers: selections(longRun, longRun.questions.map(() => "Earth")),
+    });
+    assert.equal(scored.status, 201);
+    assert.equal((await scored.json()).result.score, 70);
     const profile = await (await request("/profile", owner)).json();
     assert(profile.wallet.transactions.some((entry: { sourceId: string; amount: number }) =>
       entry.sourceId === run.id && entry.amount === 1));

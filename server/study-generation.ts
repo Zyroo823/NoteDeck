@@ -4,7 +4,7 @@ import {
   aiGenerationOutputSchema, cardInputSchema, generationLanguageLabels, studyGuideContentSchema,
   type GenerationPreferences, type StudyCoverage, type CardInput,
 } from "../src/lib/schemas";
-import { MAX_PRACTICE_QUESTIONS, practiceCards, type MockTestType } from "../src/lib/quizFormat";
+import { practiceCards, type MockTestType, type PracticeCard } from "../src/lib/quizFormat";
 import { cleanPlainText } from "../src/lib/studyLogic";
 import { comparable, generatedTestSchema, mockQuestionSchema, mockTestSchema, quizQuestionSchema } from "./generated-test";
 
@@ -282,19 +282,23 @@ export async function collectDocumentCards(ask: AskStudyJson, documents: StudyDo
   return { cards, coverage: { totalCards: cards.length, skippedWithoutDefinition, skippedDuplicates, possibleDuplicates, files } };
 }
 
-export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "test", preferences: GenerationPreferences | undefined, count: number): Promise<z.infer<typeof generatedTestSchema>>;
+export async function buildQuizBank(ask: AskStudyJson, source: PracticeCard[], mode: "test", preferences?: GenerationPreferences): Promise<z.infer<typeof generatedTestSchema>>;
 export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "mock", preferences?: GenerationPreferences, type?: MockTestType): Promise<z.infer<typeof mockTestSchema>>;
-export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "test" | "mock", preferences?: GenerationPreferences, option: MockTestType | number = "mixed") {
+export async function buildQuizBank(ask: AskStudyJson, source: string | PracticeCard[], mode: "test" | "mock", preferences?: GenerationPreferences, type: MockTestType = "mixed") {
   const mock = mode === "mock";
   type Item = z.infer<typeof mockQuestionSchema>;
   const questions: Item[] = [];
-  const type = typeof option === "string" ? option : "mixed";
-  const total = typeof option === "number" ? option : MAX_PRACTICE_QUESTIONS;
-  const batches = mock ? [15, 15, 10, 10] : [Math.min(15, total), Math.max(0, total - 15)].filter(Boolean);
+  const batchSize = 15;
+  const batches = typeof source === "string"
+    ? [15, 15, 10, 10].map(count => ({ count, material: source }))
+    : Array.from({ length: Math.ceil(source.length / batchSize) }, (_, index) => {
+        const cards = source.slice(index * batchSize, (index + 1) * batchSize);
+        return { count: cards.length, material: cards.map(({ term, definition }) => `${term}: ${definition}`).join("\n") };
+      });
   const prompts = new Set<string>();
   const language = languageInstruction(preferences?.generationLanguage ?? "source");
   const difficulty = mock ? mockDifficulty : practiceDifficulty;
-  for (const [index, count] of batches.entries()) {
+  for (const [index, { count, material }] of batches.entries()) {
     const identification = type === "identification" || (type === "mixed" && index >= batches.length / 2);
     const kind = identification ? "identification questions: identify a term or concept from a description, clue, or example" :
       "situational questions: choose the concept, interpretation, or next step that fits a scenario";
@@ -309,9 +313,9 @@ export async function buildQuizBank(ask: AskStudyJson, source: string, mode: "te
         const value = await ask(
           `${sourceRules} ${language} ${difficulty} Write exactly ${remaining} distinct multiple-choice ${kind}.
 ${type === "identification" ? "Every answer choice must name a term or concept. Spread correct answers across the concepts in the source and use a different clue each time a concept recurs. Do not ask which action to take." : ""}
-${mock ? "For short sets, revisit concepts from different angles with new contexts and examples, without merely rewording prior questions or introducing new facts." : "Base each question on the supplied flashcards and cover different terms where possible. Use the saved definitions."} Use hypothetical situations when helpful.
+${mock ? "For short sets, revisit concepts from different angles with new contexts and examples, without merely rewording prior questions or introducing new facts." : "Write one question per flashcard, following the supplied card order. On retries, cover cards whose questions are missing from this batch. Use the saved definitions."} Use hypothetical situations when helpful.
 Use four distinct plausible choices and one correct answer. Never use all or none of the above. Return only JSON {questions:[{prompt,choices,correctIndex,explanation}]}. correctIndex is zero-based. Explain the correct answer using the source and its text, never a choice letter.`,
-          { studyMaterial: source, previousPrompts: questions.map(({ prompt }) => prompt), batch: index + 1 },
+          { studyMaterial: material, previousPrompts: (mock ? questions : questions.slice(startingCount)).map(({ prompt }) => prompt), batch: index + 1 },
           quizResponseSchema(remaining),
         );
         const { questions: items } = z.object({ questions: z.array(z.unknown()) }).parse(value);
@@ -345,7 +349,7 @@ export async function buildStudyMaterials(ask: AskStudyJson, source: string, pre
   const guide = z.strictObject({ title: z.string().trim().min(1).max(160), study_guide: studyGuideContentSchema });
   const summaryRequest = checked(ask, `${sourceRules} ${languageInstruction(preferences.generationLanguage)} Return only JSON {title,study_guide:{summary,key_concepts:[{heading,bullets}],important_terms:[]}}. Organize the extracted terms into a concise study guide.`, { studyMaterial: material },
     (value) => guide.parse(value), guide);
-  const quizRequest = buildQuizBank(ask, material, "test", preferences, Math.min(MAX_PRACTICE_QUESTIONS, practiceCards(cards).length));
+  const quizRequest = buildQuizBank(ask, practiceCards(cards), "test", preferences);
   const [summary, generatedTest] = extracted ? await Promise.all([
     summaryRequest.catch(() => ({
       title: documents![0].name.replace(/\.[^.]+$/, "").slice(0, 160) || "Uploaded study material",

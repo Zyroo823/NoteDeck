@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { accountSettingsSchema, generationLanguageLabels, settingsProfileUpdateSchema, setPasswordSchema, type AccountSettings } from "@/src/lib/schemas";
-import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS } from "@/src/lib/quizFormat";
 import type { AuthUser } from "@/src/types/api";
 
 type SettingsError = string | { code: string; message: string };
@@ -541,8 +540,6 @@ export function SettingsView({
           </fieldset>
           <fieldset className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700">
             <legend className="pr-2 text-sm font-semibold">Quizzes</legend>
-            <NumberPreference id="study-quiz-count" label="Practice Test questions" value={appearance.quizQuestionCount} min={MIN_PRACTICE_QUESTIONS} max={MAX_PRACTICE_QUESTIONS}
-              onChange={(quizQuestionCount) => updatePreferences("study", { quizQuestionCount })} />
             <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
               <input type="checkbox" checked={appearance.quizTimer} className="size-5 shrink-0 accent-indigo-600"
                 onChange={(event) => updatePreferences("study", { quizTimer: event.target.checked })} />

@@ -35,7 +35,7 @@ export const assistantFaq = [
   {
     question: "How do I take a practice quiz?",
     topic: /practice|quiz|test mode/i,
-    answer: "Open a set and choose **Test**, or use **Practice Test** in Your Library. Choose from one question up to the number of distinct flashcards with definitions, capped at 30. Practice questions use your current flashcards. **Mock Test** in the sidebar or mobile Menu gives you 50 very hard questions, one at a time. Choose Mixed, All Identification, or All Situational before you prepare the test. All Identification needs 10 distinct flashcard terms with definitions. Completed attempts appear in your study history.",
+    answer: "Open a set and choose **Test**, or use **Practice Test** in Your Library. Practice Test prepares one question for every current flashcard with a term and definition. **Mock Test** in the sidebar or mobile Menu gives you 50 very hard questions, one at a time. Choose Mixed, All Identification, or All Situational before you prepare the test. All Identification needs 10 distinct flashcard terms with definitions. Completed attempts appear in your study history.",
   },
   {
     question: "Where are my saved materials?",

@@ -4,7 +4,7 @@ import { MatchBoard } from "./MatchBoard";
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import type { AssessmentMode, AttemptView } from "@/src/types/assessment";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
-import { MAX_PRACTICE_QUESTIONS, MIN_PRACTICE_QUESTIONS, MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, type MockTestType } from "@/src/lib/quizFormat";
+import { MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, type MockTestType } from "@/src/lib/quizFormat";
 
 const { panel, muted, primary } = assessmentStyles;
 
@@ -55,10 +55,10 @@ function QuizClock({ startedAt }: { startedAt: string }) {
 }
 
 export function AssessmentSession({ setId, title, active, mode, readyBank = false, mockConfig,
-  preferences = defaultAccountSettings, onAttemptSaved, practiceCardCount = MAX_PRACTICE_QUESTIONS }: {
+  preferences = defaultAccountSettings, onAttemptSaved, practiceCardCount = 0 }: {
   setId: string; title: string; active: boolean; mode: AssessmentMode; readyBank?: boolean; onAttemptSaved: () => void;
   mockConfig?: { readyMockTypes?: MockTestType[]; pendingMockType?: MockTestType; identificationTermCount?: number };
-  preferences?: Pick<AccountSettings, "quizQuestionCount" | "quizTimer">;
+  preferences?: Pick<AccountSettings, "quizTimer">;
   practiceCardCount?: number;
 }) {
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
@@ -71,9 +71,6 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const [mockType, setMockType] = useState(mockConfig?.pendingMockType ?? "mixed");
   const [generatingMock, setGeneratingMock] = useState(false);
   const [generationError, setGenerationError] = useState("");
-  const maxPracticeQuestions = Math.min(MAX_PRACTICE_QUESTIONS, practiceCardCount);
-  const [requestedCount, setQuestionCount] = useState(preferences.quizQuestionCount);
-  const questionCount = Math.min(requestedCount, maxPracticeQuestions);
   const [showTimer, setShowTimer] = useState(preferences.quizTimer);
   const [showSetup, setShowSetup] = useState(() => mode !== "match" && !rememberedAttempt(setId, mode));
   const [startingRetake, setStartingRetake] = useState(false);
@@ -100,7 +97,6 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
     const options = {
       setId, mode,
       ...(mode === "match" ? {} : { format: "expanded" }),
-      ...(mode === "test" ? { questionCount } : {}),
       ...(mode === "mock" ? { mockTestType: mockType } : {}),
     };
     try {
@@ -128,7 +124,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       inFlight.current = false;
       setPending(null);
     }
-  }, [setId, mode, mockType, questionCount]);
+  }, [setId, mode, mockType]);
 
   useEffect(() => {
     if (active && !showSetup && !needsGeneration && !initializing.current) {
@@ -152,7 +148,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
     try {
       const response = await fetch(`/api/sets/${encodeURIComponent(setId)}/${mock ? "mock-test" : "practice-test"}`, {
         method: "POST",
-        signal: AbortSignal.timeout(240_000),
+        signal: AbortSignal.timeout(mock ? 240_000 : Math.max(240_000, practiceCardCount * 12_000)),
         ...(mock ? {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mockTestType: mockType }),
@@ -215,11 +211,11 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   if (!mock && needsGeneration) {
     return <section className={panel} aria-label={`${activity} setup`}>
       <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity}</h2>
-      <p className={`mt-1 max-w-prose text-sm ${muted}`}>{maxPracticeQuestions
-        ? `Prepare up to ${maxPracticeQuestions} medium-difficulty questions from your current flashcards.`
+      <p className={`mt-1 max-w-prose text-sm ${muted}`}>{practiceCardCount
+        ? `Prepare ${practiceCardCount} medium-difficulty ${practiceCardCount === 1 ? "question" : "questions"} from your current flashcards.`
         : "Add a flashcard with a term and definition to prepare a test."}</p>
       {generationError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{generationError}</p>}
-      <button type="button" className={`mt-4 ${primary}`} disabled={generatingMock || !maxPracticeQuestions} onClick={() => { void generate(); }}>
+      <button type="button" className={`mt-4 ${primary}`} disabled={generatingMock || !practiceCardCount} onClick={() => { void generate(); }}>
         {generatingMock ? "Generating…" : generationError ? "Retry generation" : `Prepare ${activity}`}
       </button>
       {generatingMock && <p role="status" className={`mt-3 text-sm ${muted}`}>Creating and checking questions. This can take a few minutes.</p>}
@@ -231,7 +227,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity} options</h2>
       <p className={`mt-1 text-sm ${muted}`}>
         {mock ? `Very hard · ${MOCK_QUESTIONS} multiple-choice questions · Up to 100 Study Points.` :
-          "Medium · Up to 45 Study Points. Shorter quizzes earn proportionally fewer points."}
+          `Medium · ${practiceCardCount} ${practiceCardCount === 1 ? "question" : "questions"} · Up to 45 Study Points.`}
         {" "}An unfinished quiz resumes with its original questions.
       </p>
       <form className="mt-3 max-w-xs space-y-2" onSubmit={(event) => {
@@ -256,19 +252,11 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
         {needsMoreTerms && <p className={`text-sm ${muted}`}>
           All Identification needs {MIN_IDENTIFICATION_TERMS} distinct flashcard terms with definitions. This set has {termCount}.
         </p>}
-        {!mock && <label className="block text-sm font-medium">
-          Questions
-          <select value={questionCount} onChange={(event) => setQuestionCount(Number(event.target.value))}
-            className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#0B0E17]">
-            {Array.from({ length: maxPracticeQuestions - MIN_PRACTICE_QUESTIONS + 1 }, (_, index) => index + MIN_PRACTICE_QUESTIONS)
-              .map((count) => <option key={count} value={count}>{count}</option>)}
-          </select>
-        </label>}
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={showTimer} onChange={(event) => setShowTimer(event.target.checked)} className="size-5 accent-indigo-600" />
           Show elapsed time
         </label>
-        <button className={primary} type="submit" disabled={generatingMock || needsMoreTerms || (!mock && !maxPracticeQuestions)}>
+        <button className={primary} type="submit" disabled={generatingMock || needsMoreTerms || (!mock && !practiceCardCount)}>
           {generatingMock ? "Generating…" : needsGeneration ? generationError ? "Retry generation" : `Prepare ${activity}` : pendingMockType ? `Resume ${activity}` : `Start ${activity}`}
         </button>
         {generatingMock && <p role="status" className={`text-sm ${muted}`}>Creating and checking questions.</p>}

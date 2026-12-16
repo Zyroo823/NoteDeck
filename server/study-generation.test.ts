@@ -25,7 +25,8 @@ test("the coverage audit recovers terms in later sections without duplicating ca
 });
 
 test("short notes still yield the requested banks with both question styles and no duplicate prompts", async () => {
-  const source = "Stomata are pores that regulate gas exchange in leaves.";
+  const card = { term: "Stomata", definition: "Pores that regulate gas exchange in leaves." };
+  const source = `${card.term}: ${card.definition}`;
   const styles: string[] = [];
   let level = "MEDIUM";
   const ask: AskStudyJson = async (instruction, data) => {
@@ -39,7 +40,8 @@ test("short notes still yield the requested banks with both question styles and 
       correctIndex: 0, explanation: "The notes identify stomata as pores regulating gas exchange.",
     })) };
   };
-  assert.equal((await buildQuizBank(ask, source, "test", { generationLanguage: "source", generationDifficulty: "hard" }, 1)).length, 1);
+  assert.equal((await buildQuizBank(ask, [card], "test",
+    { generationLanguage: "source", generationDifficulty: "hard" })).length, 1);
   level = "VERY HARD";
   const mock = await buildQuizBank(ask, source, "mock", { generationLanguage: "source", generationDifficulty: "easy" });
   assert.equal(mock.length, 50);
