@@ -208,7 +208,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
       aria-labelledby="generate-modal-title"
     >
       <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#0B0E17]">
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-4 sm:px-6 dark:border-slate-800">
           <div className="flex items-center gap-3">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#5B6CFA]/15 text-[#5B6CFA]">
               <FileText className="h-4 w-4" />
@@ -364,7 +364,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
             </div>
           ) : (
             <div className="mx-auto max-w-2xl space-y-6">
-              <div className="flex flex-wrap gap-6 border-b border-slate-200 dark:border-slate-800" role="tablist">
+              <div className="flex flex-wrap gap-x-4 gap-y-2 border-b border-slate-200 sm:gap-6 dark:border-slate-800" role="tablist">
                 <button
                   type="button"
                   role="tab"
@@ -611,3 +611,4 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
     </div>
   );
 }
+

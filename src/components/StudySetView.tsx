@@ -277,7 +277,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
           </div>
         </div>
 
-        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap items-center justify-start gap-2 sm:w-auto sm:justify-end">
           {detail.linkedGuideId ? (
             <button
               type="button"
@@ -332,7 +332,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
       <div
         role="tablist"
         aria-label="Study mode"
-        className="grid min-w-48 flex-1 grid-cols-3 gap-1.5 sm:gap-3"
+        className="grid min-w-[min(100%,18rem)] flex-1 grid-cols-3 gap-2 sm:gap-3"
       >
         {studyModes.map((tab, index) => {
           const Icon = "icon" in tab ? tab.icon : undefined;
@@ -341,7 +341,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
               aria-selected={mode === tab.id} aria-controls={`study-panel-${tab.id}`}
               tabIndex={mode === tab.id ? 0 : -1}
               onClick={() => selectMode(tab.id)} onKeyDown={(event) => handleTabKey(event, index)}
-              className={`flex h-11 items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition ${
+              className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border px-1 text-sm font-semibold transition ${
                 mode === tab.id
                   ? "border-indigo-500 bg-indigo-50 text-indigo-800 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-200"
                   : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-[#141926] dark:text-slate-200 dark:hover:bg-[#1C2336]"
@@ -353,7 +353,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
         })}
       </div>
       <button type="button" ref={matchButtonRef} onClick={() => onNavigate(`/sets/${setId}/match`)}
-        className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold hover:bg-slate-100 dark:border-slate-800 dark:bg-[#141926] dark:hover:bg-[#1C2336]">
+        className="inline-flex min-h-11 flex-auto items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 sm:flex-none text-sm font-semibold hover:bg-slate-100 dark:border-slate-800 dark:bg-[#141926] dark:hover:bg-[#1C2336]">
         <Gamepad2 size={16} aria-hidden="true" /> Match
       </button>
       </div>
@@ -535,7 +535,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-start justify-between gap-2 sm:gap-4">
                     <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-12 sm:gap-6">
                       <div className={`font-semibold wrap-break-word text-slate-900 dark:text-white ${definitionVisible ? "sm:col-span-4" : "sm:col-span-12"}`}>
                         {showDefinitions ? (
@@ -621,3 +621,4 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
     </div>
   );
 }
+

@@ -355,7 +355,7 @@ export function SettingsView({
         </p>
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">
         <h2 className="text-base font-bold">Profile</h2>
 
         {errorMessage ? (
@@ -429,7 +429,7 @@ export function SettingsView({
       </section>
 
       {user.hasGoogle && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">
           <h2 className="text-base font-bold">NoteDeck password</h2>
           {user.hasPassword ? (
             <p role={passwordSaved ? "status" : undefined} className="mt-2 text-sm text-slate-600 dark:text-slate-300">
@@ -468,7 +468,7 @@ export function SettingsView({
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">
         <h2 className="text-base font-bold">Appearance</h2>
         <fieldset disabled={!appearanceAvailable} className="mt-4 max-w-lg space-y-4">
           <legend className="sr-only">Appearance preferences</legend>
@@ -517,7 +517,7 @@ export function SettingsView({
           )}
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">
         <h2 className="text-base font-bold">Study preferences</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Choose the starting options for new study sessions. You can change them for each session.</p>
         <fieldset disabled={!appearanceAvailable} className="mt-4 max-w-lg space-y-5">
@@ -575,7 +575,7 @@ export function SettingsView({
         {preferenceSaveStatus("study")}
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">
         <h2 className="text-base font-bold">Your data</h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           Download a copy of your account and study materials, or permanently remove your NoteDeck account and its linked materials from NoteDeck.
@@ -668,3 +668,4 @@ export function SettingsView({
     </div>
   );
 }
+

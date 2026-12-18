@@ -127,7 +127,7 @@ export function FlashcardViewer({ cards, preferences }: FlashcardViewerProps) {
               : `Term: ${currentCard.term}. Click or press Space to flip to definition.`
           }
           className={`relative grid w-full cursor-pointer rounded-3xl border border-slate-200 bg-white text-center shadow-sm transition-transform duration-300 motion-reduce:transition-none preserve-3d focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:border-slate-800 dark:bg-[#1E2538] ${
-            fullscreen ? "min-h-[60dvh]" : "min-h-[260px] sm:min-h-[340px]"
+            fullscreen ? "min-h-[60dvh]" : "min-h-[clamp(200px,36dvh,260px)] sm:min-h-[340px]"
           } ${flipped ? "rotate-y-180" : ""}`}
         >
           <div aria-hidden={flipped} className={`flex min-w-0 flex-col items-center justify-center px-4 py-12 backface-hidden sm:px-8 ${flipped ? "absolute inset-0 overflow-hidden" : "relative"}`}>
@@ -158,18 +158,18 @@ export function FlashcardViewer({ cards, preferences }: FlashcardViewerProps) {
         </button>
       </div>
 
-      <div className="mx-auto flex w-full items-center justify-between gap-1 sm:gap-4">
+      <div className="mx-auto flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-3 sm:gap-4">
         <button
           type="button"
           onClick={handleReset}
           aria-label="Restart deck from first card"
-          className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:px-3.5 dark:border-slate-800 dark:bg-[#141926] dark:text-slate-200 dark:hover:bg-[#1C2336]"
+          className="inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:px-3.5 dark:border-slate-800 dark:bg-[#141926] dark:text-slate-200 dark:hover:bg-[#1C2336]"
         >
           <RotateCcw className="h-4 w-4" />
           <span className="hidden sm:inline">Restart</span>
         </button>
 
-        <div className="flex items-center gap-1 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <button
             type="button"
             onClick={goPrev}
@@ -204,7 +204,7 @@ export function FlashcardViewer({ cards, preferences }: FlashcardViewerProps) {
             onClick={handleShuffle}
             aria-label={shuffled ? "Restore original card order" : "Shuffle flashcards"}
             aria-pressed={shuffled}
-            className={`flex h-10 w-10 items-center justify-center rounded-xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] ${
+            className={`flex h-11 w-11 items-center justify-center rounded-xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] ${
               shuffled
                 ? "border-[#5B6CFA] bg-[#5B6CFA]/15 text-[#5B6CFA]"
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-[#141926] dark:text-slate-200 dark:hover:bg-[#1C2336]"
@@ -217,7 +217,7 @@ export function FlashcardViewer({ cards, preferences }: FlashcardViewerProps) {
             type="button"
             onClick={() => setFullscreen((prev) => !prev)}
             aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:border-slate-800 dark:bg-[#141926] dark:text-slate-200 dark:hover:bg-[#1C2336]"
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:border-slate-800 dark:bg-[#141926] dark:text-slate-200 dark:hover:bg-[#1C2336]"
           >
             {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
@@ -228,3 +228,4 @@ export function FlashcardViewer({ cards, preferences }: FlashcardViewerProps) {
 
   return viewerContent;
 }
+

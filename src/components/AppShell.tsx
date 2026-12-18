@@ -174,7 +174,7 @@ export function AppShell({
 
         <div className="flex items-center gap-2 shrink-0">
           <span role="img" aria-label={balance === undefined ? "Points balance unavailable" : "Points balance: " + balance}
-            className="inline-flex h-8 w-20 items-center justify-center gap-1 rounded-full bg-slate-100 text-xs font-semibold tabular-nums dark:bg-[#1C2336]">
+            className="inline-flex h-8 min-w-14 px-2 sm:min-w-20 items-center justify-center gap-1 rounded-full bg-slate-100 text-xs font-semibold tabular-nums dark:bg-[#1C2336]">
             <CircleStar size={14} aria-hidden="true" />{balance ?? "—"}
           </span>
           <div className="relative hidden md:block" ref={createRef}>
@@ -222,7 +222,7 @@ export function AppShell({
               <div
                 role="menu"
                 aria-label="Profile menu"
-                className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-[#141926]"
+                className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-10rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-[#141926]"
               >
                 <div className="flex items-center gap-3 border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
                   <ProfileAvatar name={user.name} avatarId={user.avatarId} frameId={user.frameId} className="size-9 text-sm" />
@@ -319,8 +319,8 @@ export function AppShell({
       <div className="flex flex-1">
         <AppSidebar key={user.id} folders={folders} foldersFailed={foldersFailed} currentPath={currentPath} onNavigate={onNavigate} />
 
-        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 focus-visible:outline-none sm:px-6 lg:px-10">
-          <div className="mx-auto w-full max-w-5xl">{children}</div>
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-3 py-5 focus-visible:outline-none sm:px-6 sm:py-6 lg:px-10">
+          <div className="mx-auto w-full min-w-0 max-w-5xl">{children}</div>
         </main>
       </div>
       <footer className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-slate-200 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
@@ -334,3 +334,4 @@ export function AppShell({
     </div>
   );
 }
+

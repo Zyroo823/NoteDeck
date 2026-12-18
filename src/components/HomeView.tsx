@@ -154,10 +154,10 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
             {jumpBackIn.map((item) => (
               <article
                 key={item.id}
-                className="flex min-w-0 shrink-0 basis-full snap-start flex-col justify-between sm:min-w-[290px] sm:max-w-[380px] sm:flex-1 sm:basis-auto rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]"
+                className="flex min-w-0 shrink-0 basis-full snap-start flex-col justify-between sm:min-w-[290px] sm:max-w-[380px] sm:flex-1 sm:basis-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]"
               >
                 <div>
-                  <h2 className="line-clamp-2 text-lg font-bold leading-snug text-slate-900 dark:text-white">
+                  <h2 className="line-clamp-2 wrap-anywhere text-lg font-bold leading-snug text-slate-900 dark:text-white">
                     {item.title}
                   </h2>
                   <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
@@ -252,7 +252,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                  <p className="line-clamp-2 wrap-anywhere text-sm font-bold text-slate-900 dark:text-white sm:truncate">
                     {item.title}
                   </p>
                   <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
@@ -273,3 +273,4 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
     </div>
   );
 }
+
