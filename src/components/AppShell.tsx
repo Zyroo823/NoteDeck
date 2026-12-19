@@ -319,7 +319,7 @@ export function AppShell({
       <div className="flex flex-1">
         <AppSidebar key={user.id} folders={folders} foldersFailed={foldersFailed} currentPath={currentPath} onNavigate={onNavigate} />
 
-        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-3 py-5 focus-visible:outline-none sm:px-6 sm:py-6 lg:px-10">
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-3 pt-3 pb-5 focus-visible:outline-none sm:px-6 sm:pt-4 sm:pb-6 lg:px-10">
           <div className="mx-auto w-full min-w-0 max-w-5xl">{children}</div>
         </main>
       </div>
