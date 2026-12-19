@@ -27,6 +27,7 @@ export interface IssuedAttempt {
   startedAt: string;
   bankSize?: number;
   mockTestType?: MockTestType;
+  lockedAnswers?: AssessmentAnswer[];
   questions: (AssessmentQuestion & { sourceId: string; correctChoiceId: string; acceptedTexts?: string[]; explanation?: string })[];
 }
 
@@ -164,20 +165,21 @@ export function publicAssessmentQuestions(questions: IssuedAttempt["questions"])
 
 function attemptView(setId: string, issued: IssuedAttempt): AttemptView {
   return { id: issued.id, setId, source: issued.source, startedAt: issued.startedAt, result: null,
+    ...(issued.lockedAnswers?.length ? { lockedAnswers: issued.lockedAnswers.map(answer => gradeAnswer(issued.questions.find(q => q.id === answer.questionId)!, answer, true)) } : {}),
     questions: publicAssessmentQuestions(issued.questions) };
 }
 
+function gradeAnswer(question: IssuedAttempt["questions"][number], answer: AssessmentAnswer, reveal = false) {
+  const graded = { ...answer, isCorrect: question.kind === "identification" ? Boolean(answer.text && question.acceptedTexts?.some(term => comparable(term) === comparable(answer.text!))) : answer.choiceId === question.correctChoiceId };
+  if (!question.explanation && !reveal) return graded;
+  return { ...graded, feedback: {
+    correctChoice: question.kind === "identification" ? question.acceptedTexts!.join(" / ") : question.choices.find(choice => choice.id === question.correctChoiceId)!.label,
+    explanation: question.explanation ?? "",
+  } };
+}
+
 function gradedAnswers(evidence: AssessmentEvidence) {
-  const { issued, answers } = evidence;
-  return answers.map((answer, i) => {
-    const question = issued.questions[i];
-    const graded = { ...answer, isCorrect: question.kind === "identification" ? Boolean(answer.text && question.acceptedTexts?.some(term => comparable(term) === comparable(answer.text!))) : answer.choiceId === question.correctChoiceId };
-    if (!question.explanation && issued.source !== "match") return graded;
-    return { ...graded, feedback: {
-      correctChoice: question.kind === "identification" ? question.acceptedTexts!.join(" / ") : question.choices.find(choice => choice.id === question.correctChoiceId)!.label,
-      explanation: question.explanation ?? "",
-    } };
-  });
+  return evidence.answers.map((answer, i) => gradeAnswer(evidence.issued.questions[i], answer, evidence.issued.source === "match"));
 }
 
 function completedView(row: QuizAttemptRecord, evidence: AssessmentEvidence, pointsEarned: number): AttemptView {
@@ -234,11 +236,29 @@ export function checkedAssessmentAnswers(questions: IssuedAttempt["questions"], 
   });
 }
 
+export function lockMockAnswer(data: StudyData, id: string, body: unknown) {
+  const attempt = findAttempt(data, id);
+  const { issued } = attempt;
+  if (issued.source !== "mock-test" || attempt.row) throw new AssessmentError(409, "This Mock Test is no longer open for feedback.");
+  const parsed = submission.safeParse(body);
+  const question = parsed.success && parsed.data.answers.length === 1 && issued.questions.find(q => q.id === parsed.data.answers[0].questionId);
+  if (!question) throw new AssessmentError(400, "Choose one answer for this Mock Test question.");
+  const [answer] = checkedAssessmentAnswers([question], body);
+  const locked = issued.lockedAnswers ??= [];
+  if (locked.some(a => a.questionId === answer.questionId)) return { view: attemptView(attempt.set.id, issued), created: false };
+  locked.push(answer);
+  return { view: attemptView(attempt.set.id, issued), created: true };
+}
+
 export function submitAssessment(data: StudyData, id: string, body: unknown) {
   const attempt = findAttempt(data, id);
   const { issued } = attempt;
   if (!attempt.row && issued.source === "match") throw new AssessmentError(410, "Start a new round from the Match board.");
   const answers = checkedAssessmentAnswers(issued.questions, body);
+  if (issued.lockedAnswers?.some(locked => {
+    const answer = answers.find(a => a.questionId === locked.questionId);
+    return answer?.choiceId !== locked.choiceId || answer?.text !== locked.text;
+  })) throw new AssessmentError(409, "A submitted question is locked. Reload the Mock Test to continue.");
   if (issued.source === "match" && new Set(answers.map(answer => answer.choiceId)).size !== answers.length) {
     throw new AssessmentError(400, "Use each definition once.");
   }

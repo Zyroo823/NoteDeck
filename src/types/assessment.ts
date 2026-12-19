@@ -30,5 +30,6 @@ export interface AttemptView {
   source: "flashcard-definitions" | "generated-test" | "mock-test" | "match";
   startedAt: string;
   questions: AssessmentQuestion[];
+  lockedAnswers?: VerifiedResult["answers"];
   result: VerifiedResult | null;
 }

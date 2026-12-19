@@ -26,3 +26,16 @@ test("Mock Test opens on just the first scenario with focused navigation", () =>
   assert.doesNotMatch(html, /Review two|Submit Mock Test/);
   assert.match(html, /Next question/);
 });
+
+test("Mock Test feedback submits first, then locks the answer and highlights the correct choice", () => {
+  const feedback = { enabled: true, onCheck: async () => {} };
+  const single = { ...props, questions: [questions[0]], answers: { "0": "A" } };
+  const ready = renderToStaticMarkup(<FocusedMockTestView {...single} feedback={feedback} />);
+  assert.match(ready, /Submit answer/);
+  assert.doesNotMatch(ready, /<fieldset[^>]*disabled/);
+  const locked = renderToStaticMarkup(<FocusedMockTestView {...single} feedback={{ ...feedback, lockedAnswers: [{ questionId: "0", choiceId: "A", isCorrect: false, feedback: { correctChoice: "B", explanation: "" } }] }} />);
+  assert.match(locked, /<fieldset[^>]*disabled/);
+  assert.match(locked, /Wrong/);
+  assert.match(locked, /Correct answer/);
+  assert.match(locked, /Finish Mock Test/);
+});

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { assessmentStyles, FocusedMockTestView, ScrollableTestView } from "./AssessmentViews";
 import { MatchBoard } from "./MatchBoard";
+import { MockTestOptions } from "./MockTestOptions";
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
-import type { AssessmentMode, AttemptView } from "@/src/types/assessment";
+import type { AssessmentMode, AssessmentQuestion, AttemptView } from "@/src/types/assessment";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
 import { MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, practiceMixTotal, type MockTestType, type PracticeMix } from "@/src/lib/quizFormat";
+import { readMockPreference, saveMockPreference, useLofiPlayer } from "@/src/lib/useLofiPlayer";
 
 const { panel, muted, primary } = assessmentStyles;
 
@@ -38,6 +40,10 @@ function rememberedAttempt(setId: string, mode: AssessmentMode, attemptId?: stri
   } catch {
     return null;
   }
+}
+
+function lockedSelections(view: AttemptView) {
+  return Object.fromEntries((view.lockedAnswers ?? []).map(answer => [answer.questionId, answer.text ?? answer.choiceId ?? ""]));
 }
 
 function QuizClock({ startedAt }: { startedAt: string }) {
@@ -74,6 +80,9 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const [generatingMock, setGeneratingMock] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [showTimer, setShowTimer] = useState(preferences.quizTimer);
+  const [showFeedback, setShowFeedback] = useState(() => readMockPreference("feedback") === "true");
+  const player = useLofiPlayer();
+  const stopSound = player.stop;
   const [showSetup, setShowSetup] = useState(() => mode !== "match" && !rememberedAttempt(setId, mode));
   const [startingRetake, setStartingRetake] = useState(false);
   const initializing = useRef(false);
@@ -95,6 +104,15 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const termCount = mockConfig?.identificationTermCount ?? 0;
   const needsMoreTerms = mock && needsGeneration && mockType === "identification" && termCount < MIN_IDENTIFICATION_TERMS;
 
+  function changeFeedback(enabled: boolean) {
+    setShowFeedback(enabled);
+    saveMockPreference("feedback", String(enabled));
+  }
+
+  useEffect(() => {
+    if (!active || showSetup || attempt?.result || recovery) stopSound();
+  }, [active, showSetup, attempt?.result, recovery, stopSound]);
+
   const load = useCallback(async (startFresh = false, focusOnLoad = false) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -115,7 +133,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
         view = await requestAttempt("/api/assessments", options);
       }
       rememberedAttempt(setId, mode, view.id);
-      setAnswers({});
+      setAnswers(lockedSelections(view));
       setMissing(false);
       setAttempt(view);
       focusNext.current = focusOnLoad;
@@ -184,6 +202,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       return;
     }
     inFlight.current = true;
+    if (mock) stopSound();
     setRecovery(null);
     setPending("submitting");
     const verificationTimer = window.setTimeout(() => setPending("verifying"), 700);
@@ -197,7 +216,12 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
         if (!(error instanceof AttemptRequestError) || error.status !== 409) throw error;
         // A different tab may already have submitted this attempt.
         view = await requestAttempt(path);
-        if (!view.result) throw error;
+        if (!view.result) {
+          if (!mock || !view.lockedAnswers?.length) throw error;
+          setAttempt(view);
+          setAnswers(previous => ({ ...previous, ...lockedSelections(view) }));
+          return;
+        }
       }
       setAttempt(view);
       onAttemptSaved();
@@ -213,6 +237,14 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       inFlight.current = false;
       setPending(null);
     }
+  }
+
+  async function checkMockAnswer(question: AssessmentQuestion, value: string) {
+    if (!attempt) return;
+    const answer = question.kind === "identification" ? { questionId: question.id, text: value.trim() } : { questionId: question.id, choiceId: value };
+    const view = await requestAttempt(`/api/assessments/${encodeURIComponent(attempt.id)}/feedback`, { answers: [answer] });
+    setAttempt(view);
+    setAnswers(previous => ({ ...previous, ...lockedSelections(view) }));
   }
 
   if (showSetup || needsGeneration) {
@@ -232,6 +264,10 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
         }
         initializing.current = true;
         setShowSetup(false);
+        if (mock) {
+          setAttempt(null);
+          void player.start();
+        }
         void load(startingRetake, true);
       }}>
         {mock && <label className="block text-sm font-medium">
@@ -270,6 +306,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
           <input type="checkbox" checked={showTimer} onChange={(event) => setShowTimer(event.target.checked)} className="size-5 accent-indigo-600" />
           Show elapsed time
         </label>
+        {mock && <MockTestOptions feedback={showFeedback} onFeedbackChange={changeFeedback} player={player} />}
         <button className={primary} type="submit" disabled={generatingMock || needsMoreTerms || invalidMix}>
           {generatingMock ? "Generating…" : needsGeneration ? generationError ? "Retry generation" : `Prepare ${activity}` : pendingMockType ? `Resume ${activity}` : `Start ${activity}`}
         </button>
@@ -363,7 +400,9 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
 
   const viewProps = {
     questions, answers, headingRef: stateHeading, onSubmit: submit,
-    onSelect: (questionId: string, choiceId: string) => setAnswers(previous => ({ ...previous, [questionId]: choiceId })),
+    onSelect: (questionId: string, choiceId: string) => {
+      if (!attempt.lockedAnswers?.some(answer => answer.questionId === questionId)) setAnswers(previous => ({ ...previous, [questionId]: choiceId }));
+    },
   };
   return <>
     <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
@@ -373,6 +412,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       </label>
       {active && showTimer && <QuizClock key={attempt.id} startedAt={attempt.startedAt} />}
     </div>
-    {mock ? <FocusedMockTestView {...viewProps} /> : <ScrollableTestView {...viewProps} title={title} missing={missing} />}
+    {mock && <div className={`${panel} mb-4`}><MockTestOptions feedback={showFeedback} onFeedbackChange={changeFeedback} player={player} active /></div>}
+    {mock ? <FocusedMockTestView {...viewProps} key={attempt.id} feedback={{ enabled: showFeedback, lockedAnswers: attempt.lockedAnswers, onCheck: checkMockAnswer }} /> : <ScrollableTestView {...viewProps} title={title} missing={missing} />}
   </>;
 }
