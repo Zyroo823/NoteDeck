@@ -9,14 +9,14 @@ export function MockTestOptions({ feedback, onFeedbackChange, player, active = f
 }) {
   const { track, volume, muted, playing } = player;
   const VolumeIcon = muted || volume === 0 ? VolumeX : Volume2;
-  return <div className={`grid items-start gap-3 ${active ? "lg:grid-cols-2" : "border-t border-slate-200 pt-3 dark:border-slate-800"}`}>
-    <button type="button" role="switch" aria-checked={feedback} onClick={() => onFeedbackChange(!feedback)}
-      className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 text-left text-sm font-medium dark:border-slate-700 ${active ? "lg:mt-6" : ""}`}>
+  return <div className={`grid items-start gap-3 ${active ? "" : "border-t border-slate-200 pt-3 dark:border-slate-800"}`}>
+    {!active && <button type="button" role="switch" aria-checked={feedback} onClick={() => onFeedbackChange(!feedback)}
+      className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 text-left text-sm font-medium dark:border-slate-700">
       <span>Show answer feedback</span>
       <span aria-hidden="true" className={`relative h-6 w-11 shrink-0 rounded-full motion-safe:transition-colors ${feedback ? "bg-[#494bd2]" : "bg-slate-300 dark:bg-slate-600"}`}>
         <span className={`absolute left-0 top-0.5 size-5 rounded-full bg-white shadow-sm motion-safe:transition-transform ${feedback ? "translate-x-5" : "translate-x-0.5"}`} />
       </span>
-    </button>
+    </button>}
     <div className="min-w-0 space-y-2">
       <label className="block text-sm font-medium">Sound
         <select value={track} onChange={event => player.select(event.target.value as LofiTrack, active)}
