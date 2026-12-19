@@ -173,10 +173,14 @@ export function AppShell({
         </form>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span role="img" aria-label={balance === undefined ? "Points balance unavailable" : "Points balance: " + balance}
-            className="inline-flex h-8 min-w-14 px-2 sm:min-w-20 items-center justify-center gap-1 rounded-full bg-slate-100 text-xs font-semibold tabular-nums dark:bg-[#1C2336]">
+          <a href="/profile" onClick={event => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onNavigate("/profile");
+          }} aria-label={balance === undefined ? "Study Profile, points balance unavailable" : `Study Profile, points balance: ${balance}`}
+            className="inline-flex min-h-11 min-w-14 items-center justify-center gap-1 rounded-full bg-slate-100 px-2 text-xs font-semibold tabular-nums hover:bg-slate-200 sm:min-w-20 dark:bg-[#1C2336] dark:hover:bg-slate-700">
             <CircleStar size={14} aria-hidden="true" />{balance ?? "—"}
-          </span>
+          </a>
           <div className="relative hidden md:block" ref={createRef}>
             <button
               type="button"
