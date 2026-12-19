@@ -14,11 +14,13 @@ Learners use study material to practice and review their progress.
 
 **Match**: A game in which a learner pairs terms from a saved flashcard set with their definitions. Each definition can be used once per round.
 
-**Question**: A prompt within an assessment with a set of choices and one correct choice.
+**Question**: A prompt within an assessment answered through a choice or written identification.
 
 **Choice**: One possible response offered for a particular question.
 
-**Submission**: The learner's final selection of one choice for each question in an attempt.
+**Submission**: The learner's final answer to each question in an attempt.
+
+**Practice Test mix**: The requested counts of multiple-choice, written identification, and true-or-false questions in a Practice Test.
 
 **Verified Result**: The outcome NoteDeck records after grading a submission against the key for that attempt. Historical self-reported scores have no verified result.
 
@@ -29,3 +31,5 @@ Learners use study material to practice and review their progress.
 **Level**: A measure of progress based on lifetime Study Points.
 
 **Cosmetic**: A built-in avatar, cover, or profile frame that a learner can equip after gaining ownership.
+
+**Learning Video**: A suggested YouTube video associated with a study set's topic and available for the learner to watch online.

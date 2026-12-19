@@ -15,7 +15,7 @@ Create flashcards, explore study guides, and practice what you've learned—all 
 ## What you can do
 
 - **Make study sets** and edit your own flashcards.
-- **Generate study materials** from pasted notes or PDF and PowerPoint files using Gemini.
+- **Generate study materials** from pasted notes or PDF, PowerPoint, and Word files using Gemini.
 - **Review with flashcards** and practice with multiple-choice quizzes.
 - **Keep your materials together** in a personal library with study guides and quiz history.
 - **Create an account** with a password or sign in with Gmail when configured.
@@ -103,14 +103,16 @@ docs/agents/  Project guidance for installed agent skills
 
 Local development uses `.data/db.json` when `DATABASE_URL` is absent. That directory and local `.env` files are ignored by Git. Production requires a PostgreSQL connection string in `DATABASE_URL` and an existing `SESSION_SECRET` of at least 32 characters.
 
-1. Run [the storage SQL](server/sql/study-store.sql) in the target PostgreSQL database, such as the Supabase SQL Editor. Keep the `notedeck_private` schema out of the Supabase Data API. The app connects with the role that owns the private table.
+1. Run [the initial storage SQL](server/sql/study-store.sql) in the target PostgreSQL database, such as the Supabase SQL Editor. The app supports the existing document storage format during deployment. To switch to record storage, stop the application and back up the populated database before running [the record storage migration](server/sql/study-records.sql). The migration verifies migrated content in a transaction and prevents legacy application versions from writing the previous document. Restart the app after the migration. Video recommendations use a bounded in-memory cache until record storage is enabled. Keep `notedeck_private` out of the Supabase Data API; the app connects with the role that owns the private tables.
 2. Set `DATABASE_URL` in your server’s environment. For a persistent server that needs IPv4, choose the Supabase **Session pooler** connection string. Remote connections verify TLS certificates.
 3. For a cutover, stop writes to the old store and keep a trusted copy of its `.data/db.json`. From an environment pointing at the empty target, run `npm run import:data -- path/to/db.json` before accepting traffic. The import refuses to overwrite a populated store.
 4. Start NoteDeck and verify sign-in and existing study data. Without a backup, set up the database for a fresh start.
 
-The app stores the existing data model in a private JSONB record. Writes compare the stored revision so a concurrent request cannot overwrite a newer update. A write conflict returns HTTP 409 and can be retried.
+The app stores individual records in PostgreSQL tables partitioned by collection. Writes compare the stored revision and update only changed records in a transaction. A write conflict returns HTTP 409 and can be retried. Existing request handlers still load a consistent shared snapshot; further owner-scoped reads are needed before supporting high concurrent traffic.
 
-Generation accepts up to two PDFs or PowerPoint files per request, up to 25 MB per file. Uploaded files are processed in page or slide order and get a source coverage report. For Word documents, paste the text or export to PDF. Short-term request throttling and Gemini's own limits still apply.
+Set `YOUTUBE_API_KEY` on the backend to enable Learning Videos. Enable YouTube Data API v3 for that key. Searches occur only after the learner requests them, return at most five video references and reuse cached recommendations for the same study set and topic for 24 hours. Video playback is streamed through YouTube's official player; recommendation metadata is saved in a separate table and expires automatically. Without the key, learners can open a contextual YouTube search link.
+
+Generation accepts up to two PDFs, PowerPoint (.pptx), or Word (.docx) files per request, up to 25 MB per file. Uploaded files are processed in page, slide, or section order and get a source coverage report. Short-term request throttling and Gemini's own limits still apply.
 
 ## Privacy and legal status
 

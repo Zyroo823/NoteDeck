@@ -34,6 +34,10 @@ export function removeUserFromStudyGroups(db: DatabaseState, userId: string): vo
   db.studyGroups = db.studyGroups.filter(({ ownerId }) => ownerId !== userId);
   for (const group of db.studyGroups) {
     group.memberIds = group.memberIds.filter((id) => id !== userId);
+    if (group.messages) group.messages = group.messages.filter(message => message.senderId !== userId);
+    for (const message of group.messages ?? []) {
+      message.reportedBy = message.reportedBy?.filter(id => id !== userId);
+    }
     if (group.mockRound) {
       group.mockRound.entrants = group.mockRound.entrants.filter(entry => entry.userId !== userId);
       group.mockRound.leaderboard = group.mockRound.leaderboard?.filter(entry => entry.userId !== userId);

@@ -68,6 +68,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
             status: "pending" | "processing" | "done" | "failed";
             stepMessage: string;
             previewResult: AiGenerationOutput | null;
+            resultSetId?: string | null;
             error: string | null;
           };
           error?: string;
@@ -78,7 +79,10 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
           return;
         }
         setStepMessage(data.job.stepMessage);
-        if (data.job.status === "done" && data.job.previewResult) {
+        if (data.job.status === "done" && data.job.resultSetId) {
+          setGenerating(false);
+          onSaved(data.job.resultSetId);
+        } else if (data.job.status === "done" && data.job.previewResult) {
           generatedCards.current = data.job.previewResult.cards;
           setPreview(data.job.previewResult);
           setGenerating(false);
@@ -93,7 +97,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
     }, 900);
 
     return () => window.clearInterval(timer);
-  }, [jobId, generating]);
+  }, [jobId, generating, onSaved]);
 
   if (!open) return null;
 
@@ -199,6 +203,22 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
     }
   }
 
+  async function discardPreview() {
+    if (!jobId) return;
+    setSaving(true);
+    setErrorMessage("");
+    try {
+      const response = await fetch(`/api/generate/${jobId}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) {
+        const data = await response.json() as { error?: string };
+        throw new Error(data.error ?? "Could not discard the preview.");
+      }
+      setPreview(null);
+      setJobId(null);
+    } catch (cause) { setErrorMessage(cause instanceof Error ? cause.message : "Could not discard the preview."); }
+    finally { setSaving(false); }
+  }
+
   const topics = studyTopicHeadings(preview?.coverage);
   return (
     <div
@@ -260,11 +280,9 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setPreview(null);
-                    setJobId(null);
-                  }}
-                  className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold dark:border-slate-700"
+                  onClick={discardPreview}
+                  disabled={saving}
+                  className="min-h-11 rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-700"
                 >
                   Start over
                 </button>
@@ -493,13 +511,13 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                       Drag and drop notes, readings, lecture slides, etc.
                     </p>
                     <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                      Upload up to 2 PDFs or PowerPoint files, each up to 25 MB.
+                      Upload up to 2 PDF, PowerPoint, or Word files, each up to 25 MB.
                     </p>
 
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept=".pdf,.pptx"
+                      accept=".pdf,.pptx,.docx"
                       multiple
                       onChange={handleFileInputChange}
                       className="hidden"
@@ -611,4 +629,3 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
     </div>
   );
 }
-

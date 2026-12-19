@@ -273,4 +273,3 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
     </div>
   );
 }
-

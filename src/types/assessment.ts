@@ -2,11 +2,13 @@ export interface AssessmentQuestion {
   id: string;
   prompt: string;
   choices: { id: string; label: string }[];
+  kind?: "multiple-choice" | "identification" | "true-false";
 }
 
 export interface AssessmentAnswer {
   questionId: string;
-  choiceId: string;
+  choiceId?: string;
+  text?: string;
 }
 
 export interface VerifiedResult {

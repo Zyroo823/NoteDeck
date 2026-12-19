@@ -51,6 +51,42 @@ test("assessment lifecycle through signed-in HTTP routes", async (t) => {
     return id;
   }
   const setId = await createSet(owner, false);
+  await t.test("custom practice mixes issue private typed answers and grade exact counts", async () => {
+    const customOwner = await signup("CustomOwner");
+    const response = await request("/sets", customOwner, "POST", { title: "Custom practice", cards: [...cards, { term: "Third", definition: "Three" }, { term: "Fourth", definition: "Four" }] });
+    const id = (await response.json()).set.id;
+    const startMix = (practiceMix: { multipleChoice: number; identification: number; trueFalse: number }) => request("/assessments", customOwner, "POST", { setId: id, practiceMix, format: "expanded" });
+    assert.equal((await startMix({ multipleChoice: 5, identification: 0, trueFalse: 0 })).status, 400);
+    const mix = { multipleChoice: 1, identification: 1, trueFalse: 2 };
+    const started = await startMix(mix);
+    assert.equal(started.status, 201);
+    const view = await started.json() as AttemptView;
+    assert.equal(view.questions.filter(q => q.kind === "multiple-choice").length, 1);
+    assert.equal(view.questions.filter(q => q.kind === "identification").length, 1);
+    assert.equal(view.questions.filter(q => q.kind === "true-false").length, 2);
+    const typed = view.questions.find(q => q.kind === "identification")!;
+    assert.deepEqual(typed.choices, []);
+    assert(!JSON.stringify(typed).includes("acceptedTexts"));
+    assert.deepEqual(await (await startMix({ multipleChoice: 0, identification: 4, trueFalse: 0 })).json(), view);
+    const issued = (await store.readDb()).studySets.find(s => s.id === id)!.pendingAssessment!;
+    const answers = issued.questions.map(q => q.kind === "identification" ? { questionId: q.id, text: q.acceptedTexts![0].toUpperCase() } : { questionId: q.id, choiceId: q.correctChoiceId });
+    const submit = await request(`/assessments/${view.id}/submit`, customOwner, "POST", { answers });
+    assert(submit.ok);
+    const result = await submit.json() as AttemptView;
+    assert.equal(result.result?.score, 4);
+    assert.equal(result.result?.total, 4);
+    assert.equal(result.result?.answers.find(a => a.questionId === typed.id)?.feedback?.correctChoice, issued.questions.find(q => q.id === typed.id)?.acceptedTexts?.[0]);
+    for (const format of ["identification", "trueFalse", "multipleChoice"] as const) {
+      const next = await startMix({ multipleChoice: 0, identification: 0, trueFalse: 0, [format]: 4 });
+      assert.equal(next.status, 201);
+      const attempt = await next.json() as AttemptView;
+      const expected = format === "trueFalse" ? "true-false" : format === "multipleChoice" ? "multiple-choice" : format;
+      assert(attempt.questions.every(q => q.kind === expected));
+      const current = (await store.readDb()).studySets.find(s => s.id === id)!.pendingAssessment!;
+      const selections = current.questions.map(q => q.kind === "identification" ? { questionId: q.id, text: q.acceptedTexts![0] } : { questionId: q.id, choiceId: q.correctChoiceId });
+      assert((await request(`/assessments/${attempt.id}/submit`, customOwner, "POST", { answers: selections })).ok);
+    }
+  });
   const start = (cookie: string, id = setId) => request("/assessments", cookie, "POST", { setId: id });
   await t.test("a manual set has no Test until generated questions are saved", async () => {
     const response = await start(owner);

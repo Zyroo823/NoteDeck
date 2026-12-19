@@ -5,7 +5,73 @@ import { PDFDocument } from "pdf-lib";
 import { extractFromUploadedFiles } from "./extract";
 import { captureStudySource } from "./ai";
 import { saveGeneratedResultSchema } from "../src/lib/schemas";
-import { buildQuizBank, buildStudyMaterials, collectDocumentCards, collectSourceCards, sourceSections, type AskStudyJson } from "./study-generation";
+import { addGeneratedCard, buildQuizBank, buildStudyMaterials, collectDocumentCards, collectSourceCards, sourceSections, type AskStudyJson } from "./study-generation";
+
+test("technical duplicate filtering preserves operators, methods and distinct commands while merging directive aliases", () => {
+  const cards = new Map<string, { term: string; definition: string }>();
+  for (const term of ["WHERE", "where()", "C++", "C#", "@extends", "@extends()", "@extends directive", "Student::all", "Student::all()", "php artisan migrate", "php artisan migrate:fresh"]) {
+    addGeneratedCard(cards, { term, definition: `Describes the use of ${term} in a supported example.` });
+  }
+  assert.equal(cards.size, 8);
+  assert([...cards.values()].some(card => card.term === "where()"));
+  assert([...cards.values()].some(card => card.term === "WHERE"));
+});
+
+test("a missed descriptive table row is recovered and source-proven aliases are merged", async () => {
+  const result = await collectDocumentCards(async (_instruction, data) => {
+    const { units, inventory } = data as { units: { number: number; text: string }[]; inventory?: unknown };
+    return { units: units.map(({ number }) => ({ number, topic: "Study material", unexplained: [], cards: inventory ? [] : number === 1 ? [
+      { term: "WHERE", definition: "Filters records based on a condition.", evidence: "WHERE filters records" },
+      { term: "Blade", definition: "Laravel's templating engine.", evidence: "Blade is Laravel's built-in templating engine" },
+      { term: "Blade templating engine", definition: "Laravel's built-in templating engine.", evidence: "Blade is Laravel's built-in templating engine" },
+    ] : [] })) };
+  }, [{ name: "Lecture", kind: "slide", units: [
+    { number: 1, text: "WHERE filters records based on a condition.\nBlade is Laravel's built-in templating engine." },
+    { number: 2, text: "Query Builder Functions\nFunction | Description\nwhere() | Filters records based on a condition.\ncount() | Counts the number of records." },
+  ] }], "Extract all explained concepts.");
+  assert.equal(result.cards.length, 4);
+  assert(result.cards.some(card => card.term === "Query Builder where()"));
+  assert(result.cards.some(card => card.term === "count()"));
+  assert.equal(result.coverage.recoveredFromSource, 2);
+  assert.equal(result.coverage.files[0].groups.reduce((n, group) => n + group.cards, 0), 4);
+});
+
+test("final verification preserves three where contexts and recovers missing commands", async () => {
+  const units = [
+    { number: 1, text: "SQL Filtering and Sorting\nWHERE\nFilters records based on a condition." },
+    { number: 2, text: "Query Builder Functions\nFunction | Description\nwhere() | Filters records based on a condition." },
+    { number: 3, text: "Route Constraints\nRoute::get('/students/{id}')->where('id', '[0-9]+');\nThe where() method defines the allowed pattern using a regular expression." },
+    { number: 4, text: "Test the connection using Tinker:\nphp artisan tinker" },
+  ];
+  let finalChecks = 0;
+  const result = await collectDocumentCards(async (instruction, input) => {
+    const data = input as { units: typeof units; inventory?: unknown };
+    const final = instruction.includes("Final targeted coverage check");
+    if (final) finalChecks++;
+    return { units: data.units.map(unit => ({ number: unit.number, topic: `Topic ${unit.number}`, unexplained: [], cards: final && unit.number === 4 ? [{ term: "php artisan tinker", definition: "Starts Tinker to test the connection.", evidence: "Test the connection using Tinker:" }] : data.inventory ? [] : unit.number === 1 ? [{ term: "WHERE", definition: "Filters records based on a condition.", evidence: "Filters records based on a condition." }] : unit.number === 3 ? [{ term: "where", definition: "Restricts a route parameter using a regular expression.", evidence: "The where() method defines the allowed pattern using a regular expression." }] : [] })) };
+  }, [{ name: "Lecture", kind: "slide", units }], "Extract all explained concepts.");
+  assert.equal(finalChecks, 1);
+  assert.deepEqual(result.cards.map(card => card.term), ["SQL WHERE", "Query Builder where()", "Route constraint where()", "php artisan tinker"]);
+  assert(result.coverage.files[0].skipped?.some(card => card.reason === "unverified source concept"));
+  assert(!result.coverage.files[0].skipped?.some(card => card.term === "php artisan tinker"));
+});
+
+test("source recovery retains explicit definitions and distinguishes HTTP and SQL terms", async () => {
+  const units = [
+    { number: 1, text: "SQL commands\nCommand | Purpose\nDELETE | Remove records" },
+    { number: 2, text: "HTTP Methods\nMethod | Purpose\nDELETE | Delete data" },
+    { number: 3, text: "Node.js allows JavaScript tooling outside the browser, while npm manages JavaScript packages.\nViews are commonly stored inside:" },
+    { number: 4, text: "Common Query Builder Functions\nFunction | Description\nwhere() | Filters records based on a condition." },
+  ];
+  const result = await collectDocumentCards(async (_instruction, data) => {
+    const input = data as { units: typeof units; inventory?: unknown };
+    return { units: input.units.map(unit => ({ number: unit.number, topic: "Technical concepts", unexplained: [],
+      cards: input.inventory || unit.number === 3 ? [] : [{ term: unit.number === 4 ? "Query Builder where()" : "DELETE", definition: unit.number === 4 ? "Filters records." : "Removes data.", evidence: unit.text.split("\n").at(-1) }],
+    })) };
+  }, [{ name: "Lecture", kind: "slide", units }], "Extract all explained concepts.");
+  assert.deepEqual(result.cards.map(card => card.term), ["SQL DELETE", "HTTP DELETE", "Node.js", "npm", "Query Builder where()"]);
+  assert.equal(result.coverage.recoveredFromSource, 2);
+});
 
 test("the coverage audit recovers terms in later sections without duplicating cards", async () => {
   const first = "ATP stores usable chemical energy.";
@@ -115,6 +181,49 @@ test("PowerPoint slide images are extracted in slide order alongside text", asyn
     [1, "Heading\n\nSpeaker notes:\nSpeaker-only term"], [2, "Summary"],
   ]);
   assert.deepEqual(slides.slides[0].images, [{ name: "lesson.pptx, slide 1", mimeType: "image/png", base64: Buffer.from("fixture image").toString("base64") }]);
+});
+
+test("Word extracts ordered paragraphs, table cells, and footnotes into coverage sections", async () => {
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml");
+  zip.file("word/document.xml", '<w:document><w:body><w:p><w:r><w:t>Primary</w:t></w:r><w:r><w:t> key</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Entity</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Object</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>Final paragraph</w:t></w:r></w:p></w:body></w:document>');
+  zip.file("word/footnotes.xml", "<w:footnotes><w:p><w:r><w:t>Footnote detail</w:t></w:r></w:p></w:footnotes>");
+  const input = await extractFromUploadedFiles([{ originalname: "notes.docx", buffer: await zip.generateAsync({ type: "nodebuffer" }) }]);
+  const result = await captureStudySource(input);
+  assert.deepEqual(result.documents, [{ name: "notes.docx", kind: "section", units: [
+    { number: 1, text: "Primary key\nEntity | Object\nFinal paragraph" }, { number: 2, text: "Footnote detail" },
+  ] }]);
+});
+
+test("Word extracts referenced images and rejects unsupported drawings instead of dropping them", async () => {
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml");
+  zip.file("word/document.xml", '<w:document><w:p><w:r><w:t>Image caption</w:t><w:drawing><a:blip r:embed="image1"/></w:drawing></w:r></w:p></w:document>');
+  zip.file("word/_rels/document.xml.rels", '<Relationships><Relationship Id="image1" Type="urn:ooxml/image" Target="media/image.png"/></Relationships>');
+  zip.file("word/media/image.png", Buffer.from("fixture image"));
+  const result = await extractFromUploadedFiles([{ originalname: "notes.docx", buffer: await zip.generateAsync({ type: "nodebuffer" }) }]);
+  const document = result.documents![0];
+  assert.equal(document.kind, "section");
+  assert.deepEqual(document.slides[0].images, [{ name: "notes.docx, section 1", mimeType: "image/png", base64: Buffer.from("fixture image").toString("base64") }]);
+  zip.file("word/document.xml", '<w:document><w:p><w:r><w:drawing><c:chart r:id="chart1"/></w:drawing></w:r></w:p></w:document>');
+  await assert.rejects(extractFromUploadedFiles([{ originalname: "notes.docx", buffer: await zip.generateAsync({ type: "nodebuffer" }) }]), /contains a chart/);
+});
+
+test("Image transcription batches slides and splits an incomplete response without skipping the final slide", async context => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "image-transcription-test-key";
+  context.after(() => { if (previousKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousKey; });
+  const requests: number[] = [];
+  context.mock.method(globalThis, "fetch", async (_input: string, init?: RequestInit) => {
+    const { contents } = JSON.parse(String(init?.body));
+    const images = contents[0].parts.filter((part: { inlineData?: unknown }) => part.inlineData);
+    requests.push(images.length);
+    const pages = images.slice(0, images.length === 3 ? 2 : images.length).map((part: { inlineData: { data: string } }, index: number) => ({ number: index + 1, text: Buffer.from(part.inlineData.data, "base64").toString(), unreadable: false }));
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ pages }) }] } }] });
+  });
+  const captured = await captureStudySource({ textParts: [], documents: [{ name: "slides.pptx", kind: "slide", slides: [1, 2, 3].map(number => ({ number, text: `Slide ${number}`, images: [{ name: `Slide ${number}`, mimeType: "image/png", base64: Buffer.from(`Image ${number}`).toString("base64") }] })) }] });
+  assert.deepEqual(requests, [3, 1, 2]);
+  assert.deepEqual(captured.documents?.[0].units.map(unit => unit.text), ["Slide 1\n\nImage 1", "Slide 2\n\nImage 2", "Slide 3\n\nImage 3"]);
 });
 
 test("PDF transcription splits a batch that misses a page and keeps the original numbering", async (context) => {

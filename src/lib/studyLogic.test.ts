@@ -40,6 +40,8 @@ test("validateUploadFiles enforces file count, size, extension, and MIME rules",
     },
   ]);
   assert.equal(ok.valid, true);
+  assert.equal(validateUploadFiles([{ name: "notes.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 1024 }]).valid, true);
+  assert.equal(validateUploadFiles([{ name: "notes.docx", type: "application/pdf", size: 1024 }]).valid, false);
 
   const tooMany = validateUploadFiles([
     { name: "a.pdf", type: "application/pdf", size: 100 },

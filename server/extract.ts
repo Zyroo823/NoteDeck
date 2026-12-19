@@ -19,10 +19,11 @@ export interface ExtractedSourcePayload {
 }
 
 export type SlideImage = { name: string; mimeType: string; base64: string };
+type VisualUnit = { number: number; text: string; images: SlideImage[] };
 export type PdfBatch = { first: number; last: number; base64: string };
 export type UploadedDocument =
   | { name: string; kind: "page"; batches: PdfBatch[] }
-  | { name: string; kind: "slide"; slides: { number: number; text: string; images: SlideImage[] }[] };
+  | { name: string; kind: "slide" | "section"; slides: VisualUnit[] };
 
 const xmlEntities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
@@ -52,7 +53,7 @@ function extractTrailingNumber(filename: string): number {
   return match ? Number(match[1]) : 0;
 }
 
-async function extractSlides(buffer: Buffer, filename: string): Promise<Extract<UploadedDocument, { kind: "slide" }>["slides"]> {
+async function extractSlides(buffer: Buffer, filename: string): Promise<VisualUnit[]> {
   if (buffer.length < 4 || buffer.readUInt32LE(0) !== 0x04034b50) throw new UploadContentError("Invalid PowerPoint file.");
   const zip = await JSZip.loadAsync(buffer);
   const paths = Object.keys(zip.files);
@@ -161,6 +162,70 @@ async function extractSlides(buffer: Buffer, filename: string): Promise<Extract<
   return slides;
 }
 
+async function extractWord(buffer: Buffer, filename: string): Promise<VisualUnit[]> {
+  if (buffer.length < 4 || buffer.readUInt32LE(0) !== 0x04034b50) throw new UploadContentError("Invalid Word file.");
+  const zip = await JSZip.loadAsync(buffer);
+  const paths = Object.keys(zip.files);
+  if (!zip.file("[Content_Types].xml") || !zip.file("word/document.xml") || paths.length > MAX_PPTX_ENTRIES) {
+    throw new UploadContentError("Invalid or overly complex Word file.");
+  }
+  let xmlBytes = 0;
+  let imageBytes = 0;
+  async function readPart(path: string, image = false) {
+    const file = zip.file(path);
+    if (!file) throw new UploadContentError(`A required part of ${filename} is missing.`);
+    const chunks: Buffer[] = [];
+    for await (const part of new Readable().wrap(file.nodeStream("nodebuffer"))) {
+      const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
+      if (image) imageBytes += chunk.length;
+      else xmlBytes += chunk.length;
+      if (imageBytes > 25 * 1024 * 1024 || xmlBytes > MAX_PPTX_TEXT_BYTES) throw new UploadContentError("Word content exceeds the extraction limit. Split the document and try again.");
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  }
+  const types = (await readPart("[Content_Types].xml")).toString("utf8");
+  if (!types.includes("application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")) throw new UploadContentError("Invalid Word file.");
+  const sections: VisualUnit[] = [];
+  const partPaths = ["word/document.xml", ...paths.filter(path => /^word\/(?:header\d+|footer\d+|footnotes|endnotes)\.xml$/.test(path)).sort()];
+  for (const path of partPaths) {
+    const xml = (await readPart(path)).toString("utf8");
+    if (/<(?:[\w.-]+:)?(?:chart|relIds|OLEObject|altChunk)\b/.test(xml)) {
+      throw new UploadContentError("This Word document contains a chart, SmartArt, or embedded content. Export it as PDF so the complete content can be analyzed.");
+    }
+    const relPath = path.replace("word/", "word/_rels/") + ".rels";
+    const relationships = zip.file(relPath) ? (await readPart(relPath)).toString("utf8") : "";
+    const imageTargets = new Map<string, string>();
+    for (const [, attrs] of relationships.matchAll(relationshipTag)) {
+      const target = attribute(attrs, "Target")?.match(/^(?:\/word\/)?media\/([^/\\]+)$/)?.[1];
+      const id = attribute(attrs, "Id");
+      if (id && target && attribute(attrs, "Type")?.endsWith("/image") && attribute(attrs, "TargetMode") !== "External") imageTargets.set(id, target);
+    }
+    let unit: VisualUnit = { number: sections.length + 1, text: "", images: [] };
+    const flush = () => {
+      if (unit.text || unit.images.length) sections.push(unit);
+      unit = { number: sections.length + 1, text: "", images: [] };
+    };
+    for (const [block] of xml.matchAll(/<w:tbl\b[^>]*>[\s\S]*?<\/w:tbl>|<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)) {
+      const text = slideText(block.replace(/<(\/?)(?:w):(?=(?:p|t|tbl|tr|tc|br|cr|tab)\b)/g, "<$1a:").replace(/<a:(?:tab|cr)\b[^>]*>/g, "<a:br/>"));
+      if (unit.text.length + text.length > 6_000) flush();
+      if (text) unit.text = [unit.text, text].filter(Boolean).join("\n");
+      for (const [, attrs] of block.matchAll(/<(?:[\w.-]+:)?(?:blip|imagedata)\b([^>]+)>/g)) {
+        const id = attribute(attrs, "[\\w.-]+:(?:embed|id)");
+        if (!id) continue;
+        const target = imageTargets.get(id);
+        if (!target) throw new UploadContentError("A Word image could not be extracted. Export the document as PDF and try again.");
+        const mimeType = /\.png$/i.test(target) ? "image/png" : /\.jpe?g$/i.test(target) ? "image/jpeg" : /\.webp$/i.test(target) ? "image/webp" : null;
+        if (!mimeType) throw new UploadContentError("This Word document contains an unsupported image. Export it as PDF and try again.");
+        unit.images.push({ name: `${filename}, section ${unit.number}`, mimeType, base64: (await readPart(`word/media/${target}`, true)).toString("base64") });
+      }
+    }
+    flush();
+  }
+  if (!sections.length) throw new UploadContentError("The Word document has no readable content.");
+  return sections;
+}
+
 export async function pdfBatch(pdf: PDFDocument, start: number, end: number, first = start + 1): Promise<PdfBatch> {
   const batch = await PDFDocument.create();
   const copied = await batch.copyPages(pdf, Array.from({ length: end - start }, (_, i) => start + i));
@@ -188,8 +253,10 @@ export async function extractFromUploadedFiles(
       documents.push({ name: file.originalname, kind: "page", batches });
     } else if (lower.endsWith(".pptx")) {
       documents.push({ name: file.originalname, kind: "slide", slides: await extractSlides(file.buffer, file.originalname) });
+    } else if (lower.endsWith(".docx")) {
+      documents.push({ name: file.originalname, kind: "section", slides: await extractWord(file.buffer, file.originalname) });
     } else {
-      throw new UploadContentError("Upload a PDF or PowerPoint file.");
+      throw new UploadContentError("Upload a PDF, PowerPoint, or Word file.");
     }
   }
 

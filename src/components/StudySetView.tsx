@@ -9,11 +9,12 @@ import type { StudySetDetail } from "@/src/types/api";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
 import { practiceCards } from "@/src/lib/quizFormat";
 import { StudyCoverageReport, studyTopicHeadings } from "./StudyCoverageReport";
+import { LearningVideos } from "./LearningVideos";
 
 interface StudySetViewProps {
   matchButtonRef?: (button: HTMLButtonElement | null) => void;
   setId: string;
-  mode: "flashcards" | "test" | "chat";
+  mode: "flashcards" | "test" | "chat" | "videos";
   preferences?: AccountSettings;
   onNavigate: (path: string) => void;
   onOpenGenerate: () => void;
@@ -23,6 +24,7 @@ const studyModes = [
   { id: "flashcards", label: "Flashcards", icon: Layers },
   { id: "test", label: "Test", icon: ClipboardCheck },
   { id: "chat", label: "Ask AI" },
+  { id: "videos", label: "Videos" },
 ] as const;
 
 export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchButtonRef, preferences }: StudySetViewProps) {
@@ -328,11 +330,11 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
+      <div className="@container flex flex-wrap items-center gap-2 sm:gap-3">
       <div
         role="tablist"
         aria-label="Study mode"
-        className="grid min-w-[min(100%,18rem)] flex-1 grid-cols-3 gap-2 sm:gap-3"
+        className="grid min-w-[min(100%,24rem)] flex-1 grid-cols-2 gap-2 @min-[28rem]:grid-cols-4 sm:gap-3"
       >
         {studyModes.map((tab, index) => {
           const Icon = "icon" in tab ? tab.icon : undefined;
@@ -346,7 +348,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
                   ? "border-indigo-500 bg-indigo-50 text-indigo-800 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-200"
                   : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-[#141926] dark:text-slate-200 dark:hover:bg-[#1C2336]"
               }`}>
-              {Icon && <Icon aria-hidden="true" className="hidden size-4 sm:block" />}
+              {Icon && <Icon aria-hidden="true" className="hidden size-4 @min-[40rem]:block" />}
               {tab.label}
             </button>
           );
@@ -371,6 +373,12 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
       </div>
       <div id="study-panel-chat" role="tabpanel" aria-labelledby="study-tab-chat" hidden={mode !== "chat"}>
         {mode === "chat" && <StudyChat key={setId} setId={setId} title={detail.set.title} />}
+      </div>
+      <div id="study-panel-videos" role="tabpanel" aria-labelledby="study-tab-videos" hidden={mode !== "videos"}>
+        {mode === "videos" && <LearningVideos key={setId} setId={setId}
+          topic={[detail.set.title, ...detail.cards.slice(0, 2).map(card => card.term)]
+            .filter((term, index, topics) => topics.indexOf(term) === index && (index === 0 || !detail.set.title.toLowerCase().includes(term.toLowerCase())))
+            .join(" ")} />}
       </div>
 
       <section hidden={mode !== "flashcards"} aria-labelledby="terms-list-heading" className="space-y-4 pt-3">
@@ -621,4 +629,3 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
     </div>
   );
 }
-

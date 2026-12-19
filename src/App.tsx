@@ -266,6 +266,7 @@ export default function App() {
   // Preserve old links that pointed to the Mock Test tab.
   const legacyMockSetId = modeParam === "mock" && pathname !== "/sets/new" ? setMatch?.[1] : undefined;
   const currentFolders = folderList?.userId === user.id ? folderList : null;
+  const currentUserId = user.id;
 
   function renderMainRoute() {
     if (pathname === "/help") return <HelpView />;
@@ -276,7 +277,7 @@ export default function App() {
 
     const groupMatch = pathname.match(/^\/study-groups\/([^/]+)$/);
     if (groupMatch) {
-      return <StudyGroupView key={groupMatch[1]} groupId={groupMatch[1]} onBack={() => navigate("/study-groups")} />;
+      return <StudyGroupView key={`${currentUserId}:${groupMatch[1]}`} groupId={groupMatch[1]} userId={currentUserId} onBack={() => navigate("/study-groups")} />;
     }
 
     if (pathname === "/notifications") {
@@ -372,7 +373,7 @@ export default function App() {
               button.focus();
             }
           }}
-          mode={modeParam === "test" || modeParam === "chat" ? modeParam : "flashcards"}
+          mode={modeParam === "test" || modeParam === "chat" || modeParam === "videos" ? modeParam : "flashcards"}
           onNavigate={navigate}
           onOpenGenerate={() => setGenerateOpen(true)}
         />

@@ -14,6 +14,21 @@ export interface AuthUser {
   frameId?: string;
 }
 
+export interface LearningVideo {
+  id: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+  duration: string;
+  embeddable: boolean;
+}
+
+export interface LearningVideoResults {
+  query: string;
+  videos: LearningVideo[];
+  expiresAt: string;
+}
+
 export interface JumpBackInItem {
   id: string;
   title: string;
@@ -72,6 +87,32 @@ export interface StudyGroupSummary {
 export interface StudyGroupDetail extends StudyGroupSummary {
   inviteCode?: string;
   members: { id: string; name: string; isOwner: boolean }[];
+}
+
+export interface GroupMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  avatarId?: string;
+  frameId?: string;
+  text: string;
+  createdAt: string;
+  reported: boolean;
+}
+
+export interface GroupMessagePage {
+  messages: GroupMessage[];
+  olderCursor: string | null;
+}
+
+export interface GroupMessageReport {
+  groupId: string;
+  groupName: string;
+  messageId: string;
+  senderName: string;
+  text: string;
+  createdAt: string;
+  reportCount: number;
 }
 
 export interface QuizAttemptSummary {

@@ -26,13 +26,18 @@ export function openStudyData(userId: string, allRows: DatabaseState) {
     generationJobs: allRows.generationJobs.filter(owns),
   };
 
-  function merge<T extends { id: string }>(outside: T[], inside: T[]): T[] {
-    const ids = new Set(outside.map((row) => row.id));
+  function merge<T extends { id: string }>(previous: T[], outside: T[], inside: T[]): T[] {
+    const rows = new Map(outside.map(row => [row.id, row]));
     for (const row of inside) {
-      if (ids.has(row.id)) throw new Error("Duplicate study record ID.");
-      ids.add(row.id);
+      if (rows.has(row.id)) throw new Error("Duplicate study record ID.");
+      rows.set(row.id, row);
     }
-    return [...outside, ...inside];
+    const ordered = previous.flatMap(({ id }) => {
+      const row = rows.get(id);
+      rows.delete(id);
+      return row ? [row] : [];
+    });
+    return [...ordered, ...rows.values()];
   }
 
   return {
@@ -52,15 +57,15 @@ export function openStudyData(userId: string, allRows: DatabaseState) {
       }
       return writeDb({
         ...allRows,
-        folders: merge((allRows.folders ?? []).filter((row) => !owns(row)), data.folders),
-        studySets: merge(allRows.studySets.filter((row) => !owns(row)), data.studySets),
-        cards: merge(allRows.cards.filter((card) => !ownedSetIds.has(card.setId)), data.cards),
-        studyGuides: merge(allRows.studyGuides.filter((row) => !owns(row)), data.studyGuides),
-        quizAttempts: merge(allRows.quizAttempts.filter((row) => !owns(row)), data.quizAttempts),
-        pointTransactions: merge((allRows.pointTransactions ?? []).filter((row) => !owns(row)), data.pointTransactions),
-        matchRounds: merge((allRows.matchRounds ?? []).filter(row => !owns(row)), data.matchRounds),
-        sprintRounds: merge((allRows.sprintRounds ?? []).filter(row => !owns(row)), data.sprintRounds),
-        generationJobs: merge(allRows.generationJobs.filter((row) => !owns(row)), data.generationJobs),
+        folders: merge(allRows.folders ?? [], (allRows.folders ?? []).filter((row) => !owns(row)), data.folders),
+        studySets: merge(allRows.studySets, allRows.studySets.filter((row) => !owns(row)), data.studySets),
+        cards: merge(allRows.cards, allRows.cards.filter((card) => !ownedSetIds.has(card.setId)), data.cards),
+        studyGuides: merge(allRows.studyGuides, allRows.studyGuides.filter((row) => !owns(row)), data.studyGuides),
+        quizAttempts: merge(allRows.quizAttempts, allRows.quizAttempts.filter((row) => !owns(row)), data.quizAttempts),
+        pointTransactions: merge(allRows.pointTransactions ?? [], (allRows.pointTransactions ?? []).filter((row) => !owns(row)), data.pointTransactions),
+        matchRounds: merge(allRows.matchRounds ?? [], (allRows.matchRounds ?? []).filter(row => !owns(row)), data.matchRounds),
+        sprintRounds: merge(allRows.sprintRounds ?? [], (allRows.sprintRounds ?? []).filter(row => !owns(row)), data.sprintRounds),
+        generationJobs: merge(allRows.generationJobs, allRows.generationJobs.filter((row) => !owns(row)), data.generationJobs),
       }, allRows);
     },
   };

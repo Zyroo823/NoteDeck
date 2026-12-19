@@ -238,7 +238,7 @@ test("Gmail sign-in and signup share the same account flow", async (t) => {
     const response = await callback();
     failTokenExchange = false;
 
-    assert.equal(response.headers.get("location"), "/login?google=failed");
+    assert.equal(response.headers.get("location"), "/login?google=token-error");
     assert.equal(messages.length, 1);
     assert.equal(messages[0][0], "[Google OAuth] Callback failed");
     assert.deepEqual(messages[0][1], {

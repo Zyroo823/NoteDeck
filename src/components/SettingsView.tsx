@@ -668,4 +668,3 @@ export function SettingsView({
     </div>
   );
 }
-

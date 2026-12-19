@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import postgres from "postgres";
 import type { AccountSettings, GenerationPreferences, StudyGuideContent, AiGenerationOutput, StudyCoverage } from "../src/lib/schemas";
-import type { StudyChatTurn } from "../src/types/api";
+import type { LearningVideoResults, StudyChatTurn } from "../src/types/api";
 import type { IssuedAttempt, AssessmentEvidence } from "./assessments";
 import type { GeneratedTest, MockTest } from "./generated-test";
 import type { EquippedCosmetics } from "../src/types/wallet";
@@ -11,6 +11,8 @@ import type { PointTransactionRecord } from "./wallet";
 import type { MatchRoundRecord } from "./match-rounds";
 import type { SprintRoundRecord } from "./sprint-rounds";
 import type { GroupMockRound } from "./group-mock";
+import type { GroupMessageRecord } from "./group-chat";
+import { recordChanges, recordSnapshot, restoreRecords, storageRecords, type Collection, type StoredRecord } from "./record-storage";
 
 export interface UserRecord {
   id: string;
@@ -69,6 +71,7 @@ export interface StudyGroupRecord {
   inviteCode: string;
   createdAt: string;
   mockRound?: GroupMockRound;
+  messages?: GroupMessageRecord[];
 }
 
 export interface CardRecord {
@@ -145,7 +148,11 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 export const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
 let database: ReturnType<typeof postgres> | undefined;
+let storageFormat: 1 | 2 = 1;
 const snapshots = new WeakMap<DatabaseState, string>();
+const recordSnapshots = new WeakMap<DatabaseState, { revision: string; records: Map<string, string> }>();
+const localVideoCache = new Map<string, LearningVideoResults>();
+let videoCleanup: ReturnType<typeof setInterval> | undefined;
 
 export class StoreConflict extends Error {}
 
@@ -166,15 +173,78 @@ export async function initializeStorage(): Promise<void> {
     ssl = { ca, rejectUnauthorized: true };
   }
   database = postgres(connection.href, { ssl, max: 5, connect_timeout: 10 });
-  await database`
-    insert into notedeck_private.study_store (id, state)
-    values (1, ${database.json(emptyDatabase() as unknown as postgres.JSONValue)})
-    on conflict (id) do nothing
+  const [storage] = await database<{ storage_format: number }[]>`
+    select coalesce((to_jsonb(s)->>'storage_format')::int, 1) as storage_format
+    from notedeck_private.study_store s where id = 1
   `;
+  if (storage?.storage_format !== 1 && storage?.storage_format !== 2) throw new Error("NoteDeck storage is not initialized.");
+  storageFormat = storage.storage_format;
+  // Legacy storage remains usable during a rolling deployment. Restart after migration.
+  if (storageFormat === 1) return;
+  await clearExpiredVideoResults();
+  videoCleanup = setInterval(() => {
+    void clearExpiredVideoResults().catch(() => console.error("Could not clear expired video recommendations."));
+  }, 60 * 60 * 1000);
+  videoCleanup.unref();
 }
 
 export async function closeStorage(): Promise<void> {
+  clearInterval(videoCleanup);
   await database?.end();
+}
+
+async function clearExpiredVideoResults() {
+  if (database && storageFormat === 2) await database`delete from notedeck_private.youtube_recommendations where expires_at <= now()`;
+  for (const [id, result] of localVideoCache) {
+    if (Date.parse(result.expiresAt) <= Date.now()) localVideoCache.delete(id);
+  }
+}
+
+export async function readVideoResults(setId: string): Promise<LearningVideoResults | null> {
+  if (database && storageFormat === 2) {
+    const [result] = await database<LearningVideoResults[]>`
+      select query, videos, expires_at::text as "expiresAt" from notedeck_private.youtube_recommendations
+      where set_id = ${setId} and expires_at > now()
+    `;
+    return result ?? null;
+  }
+  await clearExpiredVideoResults();
+  return localVideoCache.get(setId) ?? null;
+}
+
+export async function saveVideoResults(setId: string, result: LearningVideoResults) {
+  if (database && storageFormat === 2) {
+    await database`
+      insert into notedeck_private.youtube_recommendations (set_id, query, videos, expires_at)
+      values (${setId}, ${result.query}, ${database.json(result.videos as unknown as postgres.JSONValue)}, ${result.expiresAt})
+      on conflict (set_id) do update set query = excluded.query, videos = excluded.videos, expires_at = excluded.expires_at
+    `;
+    return;
+  }
+  await clearExpiredVideoResults();
+  if (!localVideoCache.has(setId) && localVideoCache.size >= 200) {
+    const oldest = localVideoCache.keys().next().value;
+    if (oldest) localVideoCache.delete(oldest);
+  }
+  localVideoCache.set(setId, result);
+}
+
+export async function deleteVideoResults(setId: string) {
+  if (database && storageFormat === 2) await database`delete from notedeck_private.youtube_recommendations where set_id = ${setId}`;
+  localVideoCache.delete(setId);
+}
+
+export async function exportVideoResults(setIds: string[]) {
+  if (!setIds.length) return [];
+  if (database && storageFormat === 2) return database<(LearningVideoResults & { setId: string })[]>`
+    select set_id as "setId", query, videos, expires_at::text as "expiresAt"
+    from notedeck_private.youtube_recommendations where set_id = any(${setIds}::text[]) and expires_at > now()
+  `;
+  await clearExpiredVideoResults();
+  return setIds.flatMap(setId => {
+    const result = localVideoCache.get(setId);
+    return result ? [{ setId, ...result }] : [];
+  });
 }
 
 export function hashPassword(password: string): string {
@@ -263,13 +333,26 @@ export function removeLegacyDemo(state: DatabaseState): boolean {
 }
 
 export async function readDb(): Promise<DatabaseState> {
-  if (database) {
+  if (database && storageFormat === 1) {
     const [row] = await database<{ state: DatabaseState; revision: string }[]>`
       select state, revision::text from notedeck_private.study_store where id = 1
     `;
     if (!row) throw new Error("NoteDeck storage is not initialized.");
     snapshots.set(row.state, row.revision);
     return row.state;
+  }
+  if (database) {
+    const rows = await database<(StoredRecord & { revision: string; collections: Collection[] })[]>`
+      select s.revision::text, s.collections, r.collection, r.record_id, r.ordinal, r.payload
+      from notedeck_private.study_store s left join notedeck_private.study_records r on true
+      where s.id = 1 and s.storage_format = 2 order by r.collection, r.ordinal
+    `;
+    if (!rows.length) throw new Error("NoteDeck storage is not initialized.");
+    const records = rows.filter(row => row.collection !== null)
+      .map(({ collection, record_id, ordinal, payload }) => ({ collection, record_id, ordinal, payload }));
+    const state = restoreRecords(rows[0].collections, records);
+    recordSnapshots.set(state, { revision: rows[0].revision, records: recordSnapshot(records) });
+    return state;
   }
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -288,21 +371,51 @@ export async function readDb(): Promise<DatabaseState> {
 }
 
 export async function writeDb(state: DatabaseState, snapshot = state): Promise<void> {
-  const revision = snapshots.get(snapshot);
-  if (revision === undefined) throw new Error("Write requires a current storage snapshot.");
-  if (database) {
+  if (database && storageFormat === 1) {
+    const revision = snapshots.get(snapshot);
+    if (revision === undefined) throw new Error("Write requires a current storage snapshot.");
     const [row] = await database<{ revision: string }[]>`
       update notedeck_private.study_store
       set state = ${database.json(state as unknown as postgres.JSONValue)}, revision = revision + 1
-      where id = 1 and revision = ${revision}::bigint
-      returning revision::text
+      where id = 1 and revision = ${revision}::bigint returning revision::text
     `;
     if (!row) throw new StoreConflict("The account data changed. Try again.");
     snapshots.set(state, row.revision);
     return;
   }
+  if (database) {
+    const previous = recordSnapshots.get(snapshot);
+    if (!previous) throw new Error("Write requires a current storage snapshot.");
+    const records = storageRecords(state, previous.records);
+    const { upserts, deletes, next } = recordChanges(previous.records, records);
+    const collections = Object.keys(state).filter(key => state[key as Collection] !== undefined);
+    const revision = await database.begin(async tx => {
+      const [row] = await tx<{ revision: string }[]>`
+        update notedeck_private.study_store set revision = revision + 1, collections = ${collections}::text[]
+        where id = 1 and storage_format = 2 and revision = ${previous.revision}::bigint returning revision::text
+      `;
+      if (!row) throw new StoreConflict("The account data changed. Try again.");
+      if (deletes.length) await tx`
+        delete from notedeck_private.study_records r using jsonb_to_recordset(${tx.json(deletes)}::jsonb)
+        as d(collection text, record_id text) where r.collection = d.collection and r.record_id = d.record_id
+      `;
+      if (upserts.length) await tx`
+        insert into notedeck_private.study_records (collection, record_id, ordinal, payload)
+        select collection, record_id, ordinal, payload from jsonb_to_recordset(${tx.json(upserts as unknown as postgres.JSONValue)}::jsonb)
+        as r(collection text, record_id text, ordinal integer, payload jsonb)
+        on conflict (collection, record_id) do update set ordinal = excluded.ordinal, payload = excluded.payload
+      `;
+      return row.revision;
+    });
+    recordSnapshots.set(state, { revision, records: next });
+    return;
+  }
+  const revision = snapshots.get(snapshot);
+  if (revision === undefined) throw new Error("Write requires a current storage snapshot.");
   if (fs.readFileSync(DB_FILE, "utf8") !== revision) throw new StoreConflict("The account data changed. Try again.");
   snapshots.set(state, writeLocalDb(state));
+  const setIds = new Set(state.studySets.map(set => set.id));
+  for (const setId of localVideoCache.keys()) if (!setIds.has(setId)) localVideoCache.delete(setId);
 }
 
 function writeLocalDb(state: DatabaseState): string {

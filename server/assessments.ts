@@ -3,15 +3,16 @@ import { z } from "zod";
 import type { AssessmentAnswer, AssessmentQuestion, AttemptView } from "../src/types/assessment";
 import type { CardRecord, QuizAttemptRecord, StudySetRecord } from "./store";
 import type { openStudyData } from "./study-data";
-import { hasCurrentQuizBank, mockBank, type GeneratedTest, type MockTest } from "./generated-test";
+import { comparable, hasCurrentQuizBank, mockBank, type GeneratedTest, type MockTest } from "./generated-test";
 import { pointsEarnedForAttempt, rewardAssessment, type PointTransactionRecord } from "./wallet";
-import { PRACTICE_FULL_REWARD_QUESTIONS, MOCK_QUESTIONS, MOCK_TEST_TYPES, type MockTestType } from "../src/lib/quizFormat";
+import { PRACTICE_FULL_REWARD_QUESTIONS, MOCK_QUESTIONS, MOCK_TEST_TYPES, practiceCards, practiceMixTotal, type PracticeMix, type MockTestType } from "../src/lib/quizFormat";
 
 type StudyData = ReturnType<typeof openStudyData>["data"];
 const pendingAttemptFields = { test: "pendingAssessment", mock: "pendingMockAttempt", match: "pendingMatchAttempt" } as const;
-const submission = z.strictObject({ answers: z.array(z.strictObject({
-  questionId: z.uuid(), choiceId: z.uuid(),
-})).min(1) });
+const submission = z.strictObject({ answers: z.array(z.union([
+  z.strictObject({ questionId: z.uuid(), choiceId: z.uuid() }),
+  z.strictObject({ questionId: z.uuid(), text: z.string().trim().min(1).max(500) }),
+])).min(1) });
 const OPEN_ATTEMPT_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 export interface AssessmentEvidence {
@@ -26,7 +27,7 @@ export interface IssuedAttempt {
   startedAt: string;
   bankSize?: number;
   mockTestType?: MockTestType;
-  questions: (AssessmentQuestion & { sourceId: string; correctChoiceId: string; explanation?: string })[];
+  questions: (AssessmentQuestion & { sourceId: string; correctChoiceId: string; acceptedTexts?: string[]; explanation?: string })[];
 }
 
 export class AssessmentError extends Error {
@@ -60,7 +61,39 @@ const startInput = z.strictObject({
   questionCount: z.number().int().min(1).optional(),
   format: z.literal("expanded").optional(),
   mockTestType: z.enum(MOCK_TEST_TYPES).optional(),
+  practiceMix: z.strictObject({ multipleChoice: z.number().int().nonnegative(), identification: z.number().int().nonnegative(), trueFalse: z.number().int().nonnegative() }).optional(),
 });
+
+function customPractice(cards: CardRecord[], mix: PracticeMix): IssuedAttempt["questions"] {
+  const complete = practiceCards(cards);
+  const total = practiceMixTotal(mix);
+  if (!total || total > complete.length) throw new AssessmentError(400, `Choose between 1 and ${complete.length} questions.`);
+  const selected = shuffled(complete).slice(0, total);
+  const questions: IssuedAttempt["questions"] = [];
+  const types = [...Array(mix.multipleChoice).fill("multiple-choice"), ...Array(mix.identification).fill("identification"), ...Array(mix.trueFalse).fill("true-false")] as NonNullable<AssessmentQuestion["kind"]>[];
+  for (const [index, kind] of types.entries()) {
+    const card = selected[index];
+    const base = { id: randomUUID(), sourceId: card.id, kind, correctChoiceId: randomUUID(), explanation: card.definition };
+    if (kind === "identification") {
+      const acceptedTexts = [...new Set(complete.filter(candidate => comparable(candidate.definition) === comparable(card.definition)).map(candidate => candidate.term))];
+      questions.push({ ...base, prompt: `Identify the term: ${card.definition}`, choices: [], acceptedTexts });
+      continue;
+    }
+    const knownDefinitions = new Set(complete.filter(candidate => comparable(candidate.term) === comparable(card.term)).map(candidate => comparable(candidate.definition)));
+    const alternatives = [...new Map(shuffled(complete).filter(candidate => !knownDefinitions.has(comparable(candidate.definition)))
+      .map(candidate => [comparable(candidate.definition), candidate.definition])).values()];
+    if (kind === "true-false") {
+      const isTrue = !alternatives.length || (index - mix.multipleChoice - mix.identification) % 2 === 0;
+      const choices = [{ id: randomUUID(), label: "True" }, { id: randomUUID(), label: "False" }];
+      questions.push({ ...base, prompt: `${card.term} — ${isTrue ? card.definition : alternatives[0]}`, choices, correctChoiceId: choices[isTrue ? 0 : 1].id });
+      continue;
+    }
+    if (!alternatives.length) throw new AssessmentError(422, "Multiple choice requires at least two different flashcard definitions. Choose identification or true/false for this set.");
+    const correct = { id: randomUUID(), label: card.definition };
+    questions.push({ ...base, prompt: `What is ${card.term}?`, choices: shuffled([correct, ...alternatives.slice(0, 3).map(label => ({ id: randomUUID(), label }))]), correctChoiceId: correct.id });
+  }
+  return shuffled(questions);
+}
 
 export function activeMockTestType(pending: IssuedAttempt | undefined) {
   return pending?.source === "mock-test" && !expired(pending) ? pending.mockTestType ?? "mixed" : undefined;
@@ -78,11 +111,19 @@ export function startAssessment(data: StudyData, body: unknown) {
   const type = input.data.mockTestType ?? "mixed";
   const generated = mock ? mockBank(set, type)?.questions : set.generatedTest;
   const source = mock ? "mock-test" : "generated-test";
+  if (input.data.practiceMix && mock) throw new AssessmentError(400, "Question mixes are available for Practice Tests.");
   if (pending?.source === source && !expired(pending)) {
     if (mock && input.data.mockTestType && type !== activeMockTestType(pending)) {
       throw new AssessmentError(409, "Finish your current Mock Test before starting a different question type.");
     }
     return { view: attemptView(set.id, pending), created: false };
+  }
+  if (input.data.practiceMix) {
+    const cards = data.cards.filter(card => card.setId === set.id);
+    const issued: IssuedAttempt = { id: randomUUID(), version: 1, startedAt: new Date().toISOString(), source,
+      questions: customPractice(cards, input.data.practiceMix), bankSize: Math.max(PRACTICE_FULL_REWARD_QUESTIONS, practiceCards(cards).length) };
+    set[field] = issued;
+    return { view: attemptView(set.id, issued), created: true };
   }
   const expanded = mock ? generated?.length === MOCK_QUESTIONS : hasCurrentQuizBank(set, "test");
   if (!generated?.length || (input.data.format === "expanded" && !hasCurrentQuizBank(set, mock ? "mock" : "test", type))) throw new AssessmentError(409, mock
@@ -118,7 +159,7 @@ function expired(issued: IssuedAttempt) {
 }
 
 export function publicAssessmentQuestions(questions: IssuedAttempt["questions"]): AssessmentQuestion[] {
-  return questions.map(({ id, prompt, choices }) => ({ id, prompt, choices }));
+  return questions.map(({ id, prompt, choices, kind }) => ({ id, prompt, choices, ...(kind ? { kind } : {}) }));
 }
 
 function attemptView(setId: string, issued: IssuedAttempt): AttemptView {
@@ -130,10 +171,10 @@ function gradedAnswers(evidence: AssessmentEvidence) {
   const { issued, answers } = evidence;
   return answers.map((answer, i) => {
     const question = issued.questions[i];
-    const graded = { ...answer, isCorrect: answer.choiceId === question.correctChoiceId };
+    const graded = { ...answer, isCorrect: question.kind === "identification" ? Boolean(answer.text && question.acceptedTexts?.some(term => comparable(term) === comparable(answer.text!))) : answer.choiceId === question.correctChoiceId };
     if (!question.explanation && issued.source !== "match") return graded;
     return { ...graded, feedback: {
-      correctChoice: question.choices.find(choice => choice.id === question.correctChoiceId)!.label,
+      correctChoice: question.kind === "identification" ? question.acceptedTexts!.join(" / ") : question.choices.find(choice => choice.id === question.correctChoiceId)!.label,
       explanation: question.explanation ?? "",
     } };
   });
@@ -183,12 +224,13 @@ export function checkedAssessmentAnswers(questions: IssuedAttempt["questions"], 
   if (!parsed.success || parsed.data.answers.length !== questions.length) {
     throw new AssessmentError(400, "Submit exactly one choice for each question.");
   }
-  const byQuestion = new Map(parsed.data.answers.map(a => [a.questionId, a.choiceId]));
+  const byQuestion = new Map(parsed.data.answers.map(a => [a.questionId, a]));
   // Canonical question order makes an equivalent retry independent of array order.
   return questions.map(q => {
-    const choiceId = byQuestion.get(q.id);
-    if (!choiceId || !q.choices.some(c => c.id === choiceId)) throw new AssessmentError(400, "A question or choice does not belong to this attempt.");
-    return { questionId: q.id, choiceId };
+    const answer = byQuestion.get(q.id);
+    if (q.kind === "identification" && answer && "text" in answer) return { questionId: q.id, text: answer.text };
+    if (!answer || !("choiceId" in answer) || !q.choices.some(c => c.id === answer.choiceId)) throw new AssessmentError(400, "A question or choice does not belong to this attempt.");
+    return { questionId: q.id, choiceId: answer.choiceId };
   });
 }
 
@@ -201,7 +243,7 @@ export function submitAssessment(data: StudyData, id: string, body: unknown) {
     throw new AssessmentError(400, "Use each definition once.");
   }
   if (attempt.row) {
-    if (answers.some((a, i) => a.choiceId !== attempt.evidence.answers[i].choiceId)) {
+    if (answers.some((a, i) => a.choiceId !== attempt.evidence.answers[i].choiceId || a.text !== attempt.evidence.answers[i].text)) {
       throw new AssessmentError(409, "This attempt was already submitted with different answers.");
     }
     return { view: completedView(attempt.row, attempt.evidence, pointsEarnedForAttempt(data.pointTransactions, id)), created: false };

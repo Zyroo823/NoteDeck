@@ -25,12 +25,12 @@ export const assistantFaq = [
   {
     question: "How do I generate flashcards?",
     topic: /generat|(?:make|create|add).*(?:flashcards|set)/i,
-    answer: "Sign in and select **Generate study materials**. Paste notes or upload a PDF or PowerPoint, then review and edit the draft flashcards and guide summary before saving. To build your own cards, choose **Create a flashcard set** and enter terms and definitions.",
+    answer: "Sign in and select **Generate study materials**. Paste notes or upload a PDF, PowerPoint, or Word document, then review and edit the draft flashcards and guide summary before saving. To build your own cards, choose **Create a flashcard set** and enter terms and definitions.",
   },
   {
     question: "What can I upload?",
-    topic: /upload|file type|file limit|pdf|pptx|powerpoint|word document/i,
-    answer: "Upload up to two PDF or PowerPoint (.pptx) files per request, up to 25 MB per file. NoteDeck reviews pages or slides in order, makes cards for explained concepts, and includes a source coverage report. For Word documents, paste the text or export to PDF. Pasted text must be 30 to 50,000 characters.",
+    topic: /upload|file type|file limit|pdf|pptx|docx|powerpoint|word document/i,
+    answer: "Upload up to two PDF, PowerPoint (.pptx), or Word (.docx) files per request, up to 25 MB per file. NoteDeck reviews pages, slides, or sections in order, makes cards for explained concepts, and includes a source coverage report. Pasted text must be 30 to 50,000 characters.",
   },
   {
     question: "How do I take a practice quiz?",

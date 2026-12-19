@@ -28,6 +28,7 @@ const MAX_UPLOAD_FILES = 2;
 const UPLOAD_MIME_BY_EXTENSION: Record<string, string> = {
   ".pdf": "application/pdf",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
 export function cleanPlainText(value: string): string {
@@ -47,7 +48,7 @@ export function shuffleCards<T>(cards: readonly T[]): T[] {
 
 export function validateUploadFiles(files: UploadFileCandidate[]): UploadValidationResult {
   if (files.length === 0) {
-    return { valid: false, error: "Select at least one PDF or PowerPoint file." };
+    return { valid: false, error: "Select at least one PDF, PowerPoint, or Word file." };
   }
   if (files.length > MAX_UPLOAD_FILES) {
     return { valid: false, error: "Upload up to 2 files at a time." };
@@ -59,7 +60,7 @@ export function validateUploadFiles(files: UploadFileCandidate[]): UploadValidat
     if (!mimeType) {
       return {
         valid: false,
-        error: `"${file.name}" is not supported. Upload PDF or PowerPoint files, or paste your notes.`,
+        error: `"${file.name}" is not supported. Upload PDF, PowerPoint, or Word files, or paste your notes.`,
       };
     }
 

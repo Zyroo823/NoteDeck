@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, ChevronDown, Copy, KeyRound, Plus, RefreshCw, UsersRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Copy, KeyRound, LayoutGrid, MessageSquare, Plus, RefreshCw, UsersRound } from "lucide-react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { GroupMockPanel } from "@/src/components/GroupMockPanel";
+import { GroupChatPanel } from "@/src/components/GroupChatPanel";
 import type { StudyGroupDetail, StudyGroupSummary } from "@/src/types/api";
 
 const groupsApi = "/api/study-groups";
@@ -146,7 +147,8 @@ export function StudyGroupsView({ onOpenGroup }: { onOpenGroup: (id: string) => 
   );
 }
 
-export function StudyGroupView({ groupId, onBack }: { groupId: string; onBack: () => void }) {
+export function StudyGroupView({ groupId, userId, onBack }: { groupId: string; userId: string; onBack: () => void }) {
+  const [view, setView] = useState<"overview" | "chat">("overview");
   const [group, setGroup] = useState<StudyGroupDetail>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -237,7 +239,20 @@ export function StudyGroupView({ groupId, onBack }: { groupId: string; onBack: (
 
       {group && (
         <>
-          <h1 className="break-words text-2xl font-bold tracking-tight">{group.name}</h1>
+          <header>
+            <h1 className="break-words text-2xl font-bold tracking-tight">{group.name}</h1>
+            <p className={`mt-1 ${muted}`}>{memberCount(group.memberCount)}</p>
+          </header>
+          <div role="group" aria-label="Study group views" className="flex gap-2 border-b border-slate-200 dark:border-slate-800">
+            {([{ id: "overview", label: "Overview", Icon: LayoutGrid }, { id: "chat", label: "Chat", Icon: MessageSquare }] as const).map(({ id, label, Icon }) => (
+              <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
+                className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-semibold ${view === id ? "border-[#494bd2] text-indigo-700 dark:border-indigo-400 dark:text-indigo-300" : "border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"}`}>
+                <Icon aria-hidden="true" className="size-4" />{label}
+              </button>
+            ))}
+          </div>
+          <GroupChatPanel url={`${url}/messages`} active={view === "chat"} userId={userId} isOwner={group.isOwner} memberCount={group.memberCount} />
+          <div hidden={view !== "overview"} className="space-y-5">
           <GroupMockPanel url={`${url}/mock-round`} isOwner={group.isOwner} />
 
           {inviteCode && (
@@ -275,12 +290,13 @@ export function StudyGroupView({ groupId, onBack }: { groupId: string; onBack: (
 
           <button type="button" disabled={loading || pending} onClick={() => setConfirmation("remove")}
             className="min-h-11 rounded-lg px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60 dark:text-red-300 dark:hover:bg-red-950/40">{removeLabel}</button>
+          </div>
 
           <ConfirmDialog open={confirmation !== null} loading={pending}
             loadingLabel={confirmation === "reset" ? "Resetting…" : group.isOwner ? "Deleting…" : "Leaving…"}
             title={confirmation === "reset" ? "Reset invite code?" : `${removeLabel}?`}
             message={confirmation === "reset" ? "The current code will stop working. Existing members will stay in the group."
-              : group.isOwner ? "This removes the group for everyone who joined." : "You’ll need a valid invite code to join again."}
+              : group.isOwner ? "This removes the group and its chat history for everyone who joined." : "You’ll need a valid invite code to join again."}
             confirmLabel={confirmation === "reset" ? "Reset code" : removeLabel}
             onConfirm={() => void confirmChange()} onCancel={() => setConfirmation(null)} />
         </>

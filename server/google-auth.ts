@@ -254,7 +254,7 @@ export function registerGoogleAuth(
       const failure = error && typeof error === "object" ? error as {
         name?: unknown;
         code?: unknown;
-        response?: { status?: unknown };
+        response?: { status?: unknown; data?: { error?: unknown } };
       } : {};
       const errorCode = typeof failure.code === "string" && /^[A-Z0-9_.-]{1,64}$/i.test(failure.code)
         ? failure.code : undefined;
@@ -267,7 +267,13 @@ export function registerGoogleAuth(
         ...(errorCode ? { code: errorCode } : {}),
         ...(status ? { status } : {}),
       });
-      res.redirect(failureLocation("failed"));
+      const providerError = failure.response?.data?.error;
+      if (!confirmation && callbackPhase === "token exchange" && typeof providerError === "string" &&
+          ["invalid_client", "unauthorized_client", "invalid_grant"].includes(providerError)) {
+        res.redirect(failureLocation(providerError));
+        return;
+      }
+      res.redirect(failureLocation(callbackPhase === "token exchange" ? "token-error" : callbackPhase === "identity verification" ? "identity-error" : "account-error"));
     }
   });
 }

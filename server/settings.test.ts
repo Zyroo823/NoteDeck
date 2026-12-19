@@ -130,7 +130,40 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
     assert.equal(corrected.status, 201);
     const { setId } = await corrected.json();
     assert.equal((await readDb()).cards.find(card => card.setId === setId)?.definition, "Uniquely identifies a row in a table.");
+    assert.equal((await readDb()).generationJobs.find(entry => entry.id === job.id)?.previewResult, null);
     assert.equal((await request(`/sets/${setId}`, owner.cookie, "DELETE")).status, 200);
+  });
+
+  await t.test("video recommendations are private to their set, cached and removed with it", async t => {
+    const previous = process.env.YOUTUBE_API_KEY;
+    process.env.YOUTUBE_API_KEY = "fixture-youtube-key";
+    t.after(() => { if (previous === undefined) delete process.env.YOUTUBE_API_KEY; else process.env.YOUTUBE_API_KEY = previous; });
+    const realFetch = globalThis.fetch;
+    let searches = 0;
+    t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(input).startsWith(origin)) return realFetch(input, init);
+      if (String(input).includes("/youtube/v3/search")) {
+        searches++;
+        return Response.json({ items: [{ id: { videoId: "video-id-1x" } }] });
+      }
+      return Response.json({ items: [{ id: "video-id-1x", snippet: { title: "Database lesson", channelTitle: "Example", liveBroadcastContent: "none" },
+        status: { privacyStatus: "public", embeddable: true, madeForKids: false }, contentDetails: { duration: "PT5M" } }] });
+    });
+    const created = await request("/sets", owner.cookie, "POST", { title: "Database", cards: [{ term: "Key", definition: "Identifies a row." }] });
+    assert.equal(created.status, 201);
+    const { set } = await created.json();
+    const endpoint = `/sets/${set.id}/videos`;
+    assert.equal((await request(endpoint, other.cookie)).status, 404);
+    assert.equal((await request(endpoint, other.cookie, "POST", { query: "Database keys" })).status, 404);
+    const first = await request(endpoint, owner.cookie, "POST", { query: "Database keys" });
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).result.videos[0].id, "video-id-1x");
+    assert.equal((await request(endpoint, owner.cookie, "POST", { query: "Database keys" })).status, 200);
+    assert.equal(searches, 1);
+    assert.equal((await request(endpoint, owner.cookie)).status, 200);
+    assert.equal((await request(endpoint, owner.cookie, "DELETE")).status, 200);
+    assert.equal((await (await request(endpoint, owner.cookie)).json()).result, null);
+    assert.equal((await request(`/sets/${set.id}`, owner.cookie, "DELETE")).status, 200);
   });
 
   await t.test("settings work for existing accounts and reject unauthorized or invalid updates", async () => {

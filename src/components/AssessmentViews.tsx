@@ -32,7 +32,9 @@ function QuestionCard({ question, number, total, grid = false, selected, onSelec
         <legend className="sr-only">Question {number}: {question.prompt}</legend>
         <span className={`font-mono-nums text-xs font-medium ${muted}`}>Question {number} of {total}</span>
         <h3 id={`question-${question.id}`} tabIndex={-1} className="mt-1 wrap-anywhere text-lg font-bold">{question.prompt}</h3>
-        <div className={grid ? "mt-6 grid gap-3 md:grid-cols-2" : "mt-4 grid gap-2"}>
+        {question.kind === "identification" ? <label className="mt-4 block text-sm font-medium">Your answer
+          <input value={selected ?? ""} onChange={event => onSelect(event.target.value)} maxLength={500} autoComplete="off" autoCapitalize="none" spellCheck={false} className="mt-1 block min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-[#0B0E17]" />
+        </label> : <div className={grid ? "mt-6 grid gap-3 md:grid-cols-2" : "mt-4 grid gap-2"}>
           {question.choices.map((choice, index) => {
             const checked = selected === choice.id;
             return (
@@ -49,7 +51,7 @@ function QuestionCard({ question, number, total, grid = false, selected, onSelec
               </label>
             );
           })}
-        </div>
+        </div>}
       </fieldset>
     </article>
   );
@@ -59,7 +61,7 @@ export function ScrollableTestView({ questions, answers, onSelect, onSubmit, hea
   title: string;
   missing: boolean;
 }) {
-  const answered = Object.keys(answers).length;
+  const answered = Object.values(answers).filter(answer => answer.trim()).length;
   return <section aria-label="Test" className="mx-auto max-w-3xl space-y-5">
     <header className="assessment-progress sticky top-16 z-20 flex min-h-14 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-[#141926]">
       <h2 ref={headingRef} tabIndex={-1} title={title} className="min-w-0 truncate font-semibold">{title} · Test</h2>

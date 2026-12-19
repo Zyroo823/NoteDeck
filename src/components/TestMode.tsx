@@ -4,7 +4,7 @@ import { MatchBoard } from "./MatchBoard";
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import type { AssessmentMode, AttemptView } from "@/src/types/assessment";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
-import { MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, type MockTestType } from "@/src/lib/quizFormat";
+import { MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, practiceMixTotal, type MockTestType, type PracticeMix } from "@/src/lib/quizFormat";
 
 const { panel, muted, primary } = assessmentStyles;
 
@@ -69,6 +69,8 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const [preparedPractice, setPreparedPractice] = useState(false);
   const [preparedMockTypes, setPreparedMockTypes] = useState<MockTestType[]>([]);
   const [mockType, setMockType] = useState(mockConfig?.pendingMockType ?? "mixed");
+  const [practiceFormat, setPracticeFormat] = useState<"multipleChoice" | "identification" | "trueFalse" | "custom">("multipleChoice");
+  const [customMix, setCustomMix] = useState<PracticeMix>(() => ({ multipleChoice: Math.ceil(practiceCardCount / 3), identification: Math.floor(practiceCardCount / 3), trueFalse: practiceCardCount - Math.ceil(practiceCardCount / 3) - Math.floor(practiceCardCount / 3) }));
   const [generatingMock, setGeneratingMock] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [showTimer, setShowTimer] = useState(preferences.quizTimer);
@@ -84,7 +86,11 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const pendingMockType = attempt?.result || startingRetake ? undefined : mockConfig?.pendingMockType;
   const hasMockBank = mockConfig?.readyMockTypes?.includes(mockType) ||
     preparedMockTypes.includes(mockType) || (mockType === "mixed" && readyBank);
-  const quizReady = mock ? pendingMockType === mockType || hasMockBank : readyBank || preparedPractice;
+  const customPractice = !mock && !match && practiceFormat !== "multipleChoice";
+  const practiceMix: PracticeMix = practiceFormat === "custom" ? customMix : { multipleChoice: 0, identification: practiceFormat === "identification" ? practiceCardCount : 0, trueFalse: practiceFormat === "trueFalse" ? practiceCardCount : 0 };
+  const practiceTotal = customPractice ? practiceMixTotal(practiceMix) : practiceCardCount;
+  const invalidMix = !mock && !match && (practiceTotal < 1 || practiceTotal > practiceCardCount);
+  const quizReady = mock ? pendingMockType === mockType || hasMockBank : customPractice || readyBank || preparedPractice;
   const needsGeneration = !match && !quizReady && (showSetup || !rememberedAttempt(setId, mode));
   const termCount = mockConfig?.identificationTermCount ?? 0;
   const needsMoreTerms = mock && needsGeneration && mockType === "identification" && termCount < MIN_IDENTIFICATION_TERMS;
@@ -98,6 +104,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       setId, mode,
       ...(mode === "match" ? {} : { format: "expanded" }),
       ...(mode === "mock" ? { mockTestType: mockType } : {}),
+      ...(customPractice ? { practiceMix } : {}),
     };
     try {
       const previousId = startFresh ? null : rememberedAttempt(setId, mode);
@@ -124,7 +131,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       inFlight.current = false;
       setPending(null);
     }
-  }, [setId, mode, mockType]);
+  }, [setId, mode, mockType, customPractice, practiceFormat, practiceCardCount, customMix]);
 
   useEffect(() => {
     if (active && !showSetup && !needsGeneration && !initializing.current) {
@@ -170,7 +177,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
 
   async function submit() {
     if (!attempt || inFlight.current) return;
-    const unanswered = attempt.questions.find(question => !answers[question.id]);
+    const unanswered = attempt.questions.find(question => !answers[question.id]?.trim());
     if (unanswered) {
       setMissing(true);
       document.getElementById(`question-${unanswered.id}`)?.focus();
@@ -182,7 +189,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
     const verificationTimer = window.setTimeout(() => setPending("verifying"), 700);
     const path = `/api/assessments/${encodeURIComponent(attempt.id)}`;
     try {
-      const payload = { answers: attempt.questions.map(({ id }) => ({ questionId: id, choiceId: answers[id] })) };
+      const payload = { answers: attempt.questions.map(({ id, kind }) => kind === "identification" ? { questionId: id, text: answers[id].trim() } : { questionId: id, choiceId: answers[id] }) };
       let view: AttemptView;
       try {
         view = await requestAttempt(`${path}/submit`, payload);
@@ -208,30 +215,17 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
     }
   }
 
-  if (!mock && needsGeneration) {
-    return <section className={panel} aria-label={`${activity} setup`}>
-      <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity}</h2>
-      <p className={`mt-1 max-w-prose text-sm ${muted}`}>{practiceCardCount
-        ? `Prepare ${practiceCardCount} medium-difficulty ${practiceCardCount === 1 ? "question" : "questions"} from your current flashcards.`
-        : "Add a flashcard with a term and definition to prepare a test."}</p>
-      {generationError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{generationError}</p>}
-      <button type="button" className={`mt-4 ${primary}`} disabled={generatingMock || !practiceCardCount} onClick={() => { void generate(); }}>
-        {generatingMock ? "Generating…" : generationError ? "Retry generation" : `Prepare ${activity}`}
-      </button>
-      {generatingMock && <p role="status" className={`mt-3 text-sm ${muted}`}>Creating and checking questions. This can take a few minutes.</p>}
-    </section>;
-  }
-
-  if (showSetup || (mock && needsGeneration)) {
+  if (showSetup || needsGeneration) {
     return <section className={panel} aria-label={`${activity} options`}>
       <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity} options</h2>
       <p className={`mt-1 text-sm ${muted}`}>
         {mock ? `Very hard · ${MOCK_QUESTIONS} multiple-choice questions · Up to 100 Study Points.` :
-          `Medium · ${practiceCardCount} ${practiceCardCount === 1 ? "question" : "questions"} · Up to 45 Study Points.`}
+          `${practiceTotal} of ${practiceCardCount} available questions · Up to 45 Study Points.`}
         {" "}An unfinished quiz resumes with its original questions.
       </p>
-      <form className="mt-3 max-w-xs space-y-2" onSubmit={(event) => {
+      <form className="mt-3 max-w-xl space-y-3" onSubmit={(event) => {
         event.preventDefault();
+        if (invalidMix) return;
         if (needsGeneration) {
           if (!needsMoreTerms) void generate();
           return;
@@ -249,6 +243,26 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
             {MOCK_TEST_TYPES.map(type => <option key={type} value={type}>{MOCK_TEST_TYPE_LABELS[type]}</option>)}
           </select>
         </label>}
+        {!mock && !match && <>
+          <label className="block text-sm font-medium">
+            Question type
+            <select value={practiceFormat} disabled={generatingMock} onChange={event => { setPracticeFormat(event.target.value as typeof practiceFormat); setGenerationError(""); }} className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-[#0B0E17]">
+              <option value="multipleChoice">All Multiple Choice</option>
+              <option value="identification">All Identification (written answers)</option>
+              <option value="trueFalse">All True or False</option>
+              <option value="custom">Custom question mix</option>
+            </select>
+          </label>
+          {practiceFormat === "custom" && <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <legend className="mb-2 text-sm font-medium">Number of questions per type</legend>
+            {([ ["multipleChoice", "Multiple choice"], ["identification", "Identification"], ["trueFalse", "True or false"] ] as const).map(([key, label]) => <label key={key} className="min-w-0 text-sm">
+              {label}
+              <input type="number" inputMode="numeric" min={0} max={practiceCardCount} step={1} value={customMix[key]} onChange={event => setCustomMix(mix => ({ ...mix, [key]: Math.max(0, Math.min(practiceCardCount, Math.floor(Number(event.target.value) || 0))) }))} className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-[#0B0E17]" />
+            </label>)}
+          </fieldset>}
+          {invalidMix && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{practiceCardCount ? `Choose 1–${practiceCardCount} questions in total.` : "Add a complete flashcard to start a Practice Test."}</p>}
+          {customPractice && <p className={`text-sm ${muted}`}>Questions are made directly from your flashcards. Identification uses typed answers.</p>}
+        </>}
         {needsMoreTerms && <p className={`text-sm ${muted}`}>
           All Identification needs {MIN_IDENTIFICATION_TERMS} distinct flashcard terms with definitions. This set has {termCount}.
         </p>}
@@ -256,7 +270,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
           <input type="checkbox" checked={showTimer} onChange={(event) => setShowTimer(event.target.checked)} className="size-5 accent-indigo-600" />
           Show elapsed time
         </label>
-        <button className={primary} type="submit" disabled={generatingMock || needsMoreTerms || (!mock && !practiceCardCount)}>
+        <button className={primary} type="submit" disabled={generatingMock || needsMoreTerms || invalidMix}>
           {generatingMock ? "Generating…" : needsGeneration ? generationError ? "Retry generation" : `Prepare ${activity}` : pendingMockType ? `Resume ${activity}` : `Start ${activity}`}
         </button>
         {generatingMock && <p role="status" className={`text-sm ${muted}`}>Creating and checking questions.</p>}
@@ -329,7 +343,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
             </span>
           </div>
           <h3 className="mt-1 wrap-anywhere font-bold">{question.prompt}</h3>
-          <p className={`mt-2 wrap-anywhere text-sm ${muted}`}>Your answer: {question.choices.find(choice => choice.id === answer?.choiceId)?.label}</p>
+          <p className={`mt-2 wrap-anywhere text-sm ${muted}`}>Your answer: {question.kind === "identification" ? answer?.text : question.choices.find(choice => choice.id === answer?.choiceId)?.label}</p>
           {answer?.feedback && <div className="mt-3 space-y-1 border-t border-slate-200 pt-3 text-sm wrap-anywhere dark:border-slate-700">
             <p><strong>Correct answer:</strong> {answer.feedback.correctChoice}</p>
             {answer.feedback.explanation && <p className={muted}>{answer.feedback.explanation}</p>}

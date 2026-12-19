@@ -22,13 +22,14 @@ export function StudyCoverageReport({ coverage, cards, onRegenerate }: {
       {(coverage.returnedCards !== undefined || skipped > 0) && ` · ${skipped} skipped`}
     </summary>
     {coverage.returnedCards !== undefined && <p className="mt-3">{coverage.returnedCards} card candidates returned by AI.</p>}
+    {coverage.files.some(file => file.skipped?.some(term => term.reason === "unverified source concept")) && <p className="mt-2 text-amber-700 dark:text-amber-300">Some source concepts still need review. Check the skipped terms below.</p>}
     {Boolean(coverage.recoveredFromSource) && <p>{coverage.recoveredFromSource} cards recovered from explicit source definitions.</p>}
     {Boolean(coverage.skippedDuplicates) && <p className="mt-3">{coverage.skippedDuplicates} duplicate candidates removed.</p>}
     {Boolean(coverage.possibleDuplicates?.length) && <p className="mt-3">
       Similar terms kept for review (up to 10) · {coverage.possibleDuplicates?.map(pair => pair.join(" / ")).join(", ")}
     </p>}
     {coverage.files.map((file, index) => <section key={index} className="mt-3 space-y-1">
-      <h4 className="font-semibold">{file.name} · {file.count} {file.kind === "page" ? "pages" : "slides"} checked</h4>
+      <h4 className="font-semibold">{file.name} · {file.count} {file.kind}s checked</h4>
       <ul className="list-disc pl-5">
         {file.groups.map(group => {
           const count = groupCounts.get(group.id) ?? 0;

@@ -228,4 +228,3 @@ export function FlashcardViewer({ cards, preferences }: FlashcardViewerProps) {
 
   return viewerContent;
 }
-

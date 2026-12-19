@@ -17,6 +17,7 @@ import { startSprintRound, finishSprintRound } from "./server/sprint-rounds";
 import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
 import { readWallet } from "./server/wallet";
 import { closeGroupMock, groupMockMaterial, groupMockView, parseGroupMockAction, updateGroupMock } from "./server/group-mock";
+import { changeGroupMessage, groupMessageInput, groupMessageReports, groupMessages, sendGroupMessage } from "./server/group-chat";
 import { assessmentSource, hasCurrentQuizBank, identificationTermCount, PRACTICE_QUIZ_VERSION, QUIZ_DIFFICULTY_VERSION, type MockTest } from "./server/generated-test";
 import { MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES, practiceCards } from "./src/lib/quizFormat";
 import { addGeneratedCard, QuizBatchError, StudyGenerationError } from "./server/study-generation";
@@ -54,6 +55,10 @@ import {
   createSessionToken,
   hashPassword,
   readDb,
+  readVideoResults,
+  saveVideoResults,
+  deleteVideoResults,
+  exportVideoResults,
   verifyPassword,
   verifySessionToken,
   writeDb,
@@ -62,6 +67,7 @@ import {
   type UserRecord,
 } from "./server/store";
 import { extractFromUploadedFiles, UploadContentError, type ExtractedSourcePayload } from "./server/extract";
+import { clearGenerationCache, generationCacheKey, readGenerationCache, saveGenerationCache } from "./server/generation-cache";
 import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateSavedQuiz, generateStudyMaterials, isGeminiRateLimited, isGeminiUnavailable } from "./server/ai";
 import { buildAssistantContext } from "./server/assistant-context";
 import { getNotificationInbox, markNotificationsRead } from "./server/notifications";
@@ -73,6 +79,8 @@ import { openStudyData } from "./server/study-data";
 import { MAX_GROUPS_PER_MEMBER, MAX_STUDY_GROUP_MEMBERS, newStudyGroupInviteCode, removeUserFromStudyGroups, studyGroupDetail, studyGroupsForUser, summarizeStudyGroup } from "./server/study-groups";
 import { TERMS_VERSION } from "./src/lib/legal";
 import { equipCosmetic, purchaseCosmetic, studyProfile, WalletError } from "./server/wallet";
+import { findLearningVideos, youtubeAvailable } from "./server/youtube";
+import { z } from "zod";
 
 const COOKIE_NAME = SESSION_COOKIE;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -533,6 +541,12 @@ export function createApiApp() {
     const sections = {
       folders: (db.folders ?? []).filter((record) => record.userId === user.id),
       studyGroups: studyGroupsForUser(db, user.id).map(({ id, name, ownerId, createdAt }) => ({ id, name, isOwner: ownerId === user.id, createdAt })),
+      groupMessages: (db.studyGroups ?? []).flatMap(group => (group.messages ?? [])
+        .filter(message => message.senderId === user.id)
+        .map(({ id, text, createdAt }) => ({ groupId: group.id, id, text, createdAt }))),
+      groupMessageReports: (db.studyGroups ?? []).flatMap(group => (group.messages ?? [])
+        .filter(message => message.reportedBy?.includes(user.id))
+        .map(({ id }) => ({ groupId: group.id, messageId: id }))),
       studySets: studySets.map(({ pendingAssessment, pendingMockAttempt, pendingMatchAttempt, generatedTest, mockTest, mockTestVariants, ...set }) => set),
       cards: db.cards.filter((record) => setIds.has(record.setId)),
       studyGuides: db.studyGuides.filter((record) => record.userId === user.id),
@@ -546,6 +560,7 @@ export function createApiApp() {
         .filter((record) => record.userId === user.id)
         .map(({ id, status, sourceKind, previewResult, studySource, resultSetId, resultGuideId, createdAt, updatedAt, notificationRead }) =>
           ({ id, status, sourceKind, previewResult, studySource, resultSetId, resultGuideId, createdAt, updatedAt, notificationRead })),
+      learningVideoRecommendations: await exportVideoResults([...setIds]),
     };
 
     res.set({
@@ -605,6 +620,7 @@ export function createApiApp() {
     db.adminAudit = (db.adminAudit ?? []).filter((record) => record.actorId !== user.id && record.targetId !== user.id);
     // The revision-checked write commits the last-admin decision and the entire deletion together.
     await writeDb(db);
+    clearGenerationCache(user.id);
     logSettingsEvent("account_deleted", user.id);
     res.clearCookie(PASSWORD_PROOF_COOKIE, { path: "/api/account" });
     res.clearCookie(DELETION_COOKIE, { path: "/api/account" });
@@ -877,7 +893,7 @@ export function createApiApp() {
     return studyGroupsForUser(req.db!, req.userId!).find(({ id }) => id === req.params.id);
   }
 
-  async function writeGroupMock<T>(req: AuthedRequest, change: (db: DatabaseState) => { changed: boolean; value: T }) {
+  async function writeGroupChange<T>(req: AuthedRequest, change: (db: DatabaseState) => { changed: boolean; value: T }) {
     let db = req.db!;
     for (let pass = 0; ; pass++) {
       const { changed, value } = change(db);
@@ -895,7 +911,7 @@ export function createApiApp() {
   }
 
   function settleMemberGroupMocks(req: AuthedRequest) {
-    return writeGroupMock(req, db => {
+    return writeGroupChange(req, db => {
       let changed = false;
       const now = Date.now();
       for (const group of studyGroupsForUser(db, req.userId!)) {
@@ -926,7 +942,7 @@ export function createApiApp() {
             .catch(error => quizGenerationFailure(error, "mock"));
           prepared = { source, questions };
         }
-        const round = await writeGroupMock(req, db => {
+        const round = await writeGroupChange(req, db => {
           const group = studyGroupsForUser(db, userId).find(entry => entry.id === req.params.id);
           if (!group) throw new AssessmentError(404, "Study group not found.");
           const now = Date.now();
@@ -949,6 +965,56 @@ export function createApiApp() {
   app.post(`${studyGroupsPath}/:id/mock-round`, studyGroupWriteLimit,
     (req, res, next) => req.body?.action === "create" ? quizGenerationLimit(req, res, next) : next(),
     groupMockRoute(true));
+
+  const chatWriteLimit = rateLimit("group-chat", 20, "Too many chat actions. Wait a minute and try again.", (req: AuthedRequest) => req.userId!);
+  const chatPath = `${studyGroupsPath}/:id/messages`;
+  function chatRoute(action: "read" | "send" | "delete" | "report") {
+    return route(async (req: AuthedRequest, res) => {
+      const userId = req.userId!;
+      const before = req.query.before;
+      if (before !== undefined && (typeof before !== "string" || before.length > 64)) throw new AssessmentError(400, "Invalid chat history cursor.");
+      const page = await writeGroupChange(req, db => {
+        const group = studyGroupsForUser(db, userId).find(entry => entry.id === req.params.id);
+        if (!group) throw new AssessmentError(404, "Study group not found.");
+        let changed = false;
+        if (action === "send") {
+          const input = groupMessageInput.safeParse(req.body);
+          if (!input.success) throw new AssessmentError(400, "Enter a message of 1–1,000 characters.");
+          changed = sendGroupMessage(group, userId, input.data);
+        } else if (action !== "read") {
+          changed = changeGroupMessage(group, userId, String(req.params.messageId), action);
+        }
+        return { changed, value: groupMessages(db, group, userId, typeof before === "string" ? before : undefined) };
+      });
+      res.json(page);
+    });
+  }
+  app.get(chatPath, rateLimit("group-chat-read", 60, "Too many chat refreshes. Wait a minute and try again.", (req: AuthedRequest) => req.userId!), chatRoute("read"));
+  app.post(chatPath, chatWriteLimit, chatRoute("send"));
+  app.delete(`${chatPath}/:messageId`, chatWriteLimit, chatRoute("delete"));
+  app.post(`${chatPath}/:messageId/report`, chatWriteLimit, chatRoute("report"));
+
+  const reportsPath = "/api/admin/group-chat-reports";
+  app.get(reportsPath, requireAuth, route((req: AuthedRequest, res) => {
+    if (req.db!.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
+    res.set("Cache-Control", "private, no-store");
+    res.json({ reports: groupMessageReports(req.db!) });
+  }));
+  app.post(`${reportsPath}/:id/:messageId`, requireAuth, chatWriteLimit, route(async (req: AuthedRequest, res) => {
+    const action = req.body?.action;
+    if (action !== "dismiss" && action !== "delete") throw new AssessmentError(400, "Choose a moderation action.");
+    const reports = await writeGroupChange(req, db => {
+      if (db.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
+      const group = db.studyGroups?.find(entry => entry.id === req.params.id);
+      const message = group?.messages?.find(entry => entry.id === req.params.messageId);
+      if (!group || !message?.reportedBy?.length || message.reviewed) throw new AssessmentError(404, "Report not found.");
+      if (action === "delete") group.messages = group.messages!.filter(entry => entry.id !== message.id);
+      else message.reviewed = true;
+      return { changed: true, value: groupMessageReports(db) };
+    });
+    res.set("Cache-Control", "private, no-store");
+    res.json({ reports });
+  }));
 
   app.get(studyGroupsPath, (req: AuthedRequest, res) => {
     const groups = studyGroupsForUser(req.db!, req.userId!).map((group) => summarizeStudyGroup(group, req.userId!));
@@ -1133,6 +1199,49 @@ export function createApiApp() {
       attempts,
     });
   }));
+
+  const videoSearches = new Set<string>();
+  app.route("/api/sets/:id/videos")
+    .all(requireAuth, (req: AuthedRequest, res, next) => {
+      res.set("Cache-Control", "private, no-store");
+      if (!req.db!.studySets.some(set => set.id === req.params.id && set.userId === req.userId)) {
+        res.status(404).json({ error: "Study set not found." });
+        return;
+      }
+      next();
+    })
+    .get(route(async (req: AuthedRequest, res) => {
+      res.json({ available: youtubeAvailable(), result: await readVideoResults(String(req.params.id)) });
+    }))
+    .post(rateLimit("youtube-search", 5, "Too many video searches. Try again in a minute.", (req: AuthedRequest) => req.userId!), route(async (req: AuthedRequest, res) => {
+      const parsed = z.strictObject({ query: z.string().trim().min(2).max(150) }).safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({ error: "Enter a topic of 2–150 characters." }); return; }
+      const setId = String(req.params.id);
+      const query = parsed.data.query;
+      const existing = await readVideoResults(setId);
+      if (existing?.query === query) { res.json({ result: existing }); return; }
+      if (!youtubeAvailable()) { res.status(503).json({ error: "YouTube recommendations are not configured yet." }); return; }
+      if (videoSearches.has(setId)) { res.status(409).json({ error: "A video search is already running for this set." }); return; }
+      videoSearches.add(setId);
+      try {
+        let result;
+        try { result = await findLearningVideos(query); }
+        catch { res.status(503).json({ error: "YouTube search is temporarily unavailable. Try again later or search on YouTube." }); return; }
+        const current = await readDb();
+        if (!current.users.some(user => user.id === req.userId && !user.suspended) ||
+            !current.studySets.some(set => set.id === setId && set.userId === req.userId)) {
+          res.status(404).json({ error: "Study set not found." }); return;
+        }
+        await saveVideoResults(setId, result);
+        res.json({ result });
+      } finally { videoSearches.delete(setId); }
+    }))
+    .delete(route(async (req: AuthedRequest, res) => {
+      const setId = String(req.params.id);
+      if (videoSearches.has(setId)) { res.status(409).json({ error: "Wait until the video search finishes." }); return; }
+      await deleteVideoResults(setId);
+      res.json({ ok: true });
+    }));
 
   app.patch("/api/sets/:id", requireAuth, route(async (req: AuthedRequest, res) => {
     const parsed = studySetInputSchema.safeParse(req.body);
@@ -1629,6 +1738,7 @@ export function createApiApp() {
       const uploadedFiles = (req.files as Express.Multer.File[] | undefined) ?? [];
       const isFileUpload = uploadedFiles.length > 0;
       let sourcePayload: ExtractedSourcePayload;
+      let cacheKey: string | undefined;
 
       if (isFileUpload) {
         const validation = validateUploadFiles(
@@ -1643,6 +1753,7 @@ export function createApiApp() {
           return;
         }
         try {
+          cacheKey = generationCacheKey(userId, uploadedFiles, req.generationPreferences!);
           sourcePayload = await extractFromUploadedFiles(uploadedFiles);
         } catch (error) {
           res.status(400).json({ error: error instanceof UploadContentError ? error.message : "This file is invalid or cannot be read." });
@@ -1698,12 +1809,18 @@ export function createApiApp() {
           const onStage = async (stepMessage: string) => {
             if (!await updateGenerationJob(userId, jobId, { stepMessage })) throw new Error("Generation was cancelled.");
           };
+          const cached = cacheKey ? readGenerationCache(userId, cacheKey) : undefined;
+          if (cached) {
+            await updateGenerationJob(userId, jobId, { status: "done", stepMessage: "Ready to review", ...cached });
+            return;
+          }
           const { studySource, documents } = await captureStudySource(sourcePayload, onStage);
           const result = await generateStudyMaterials(studySource, req.generationPreferences!, onStage, documents);
-          await updateGenerationJob(userId, jobId, {
-            status: "done", stepMessage: "Ready to review", previewResult: result.preview, generatedTest: result.generatedTest,
-            practiceQuizVersion: result.generatedTest ? PRACTICE_QUIZ_VERSION : undefined, studySource,
-          });
+          const material = { previewResult: result.preview, generatedTest: result.generatedTest,
+            practiceQuizVersion: result.generatedTest ? PRACTICE_QUIZ_VERSION : undefined, studySource };
+          if (await updateGenerationJob(userId, jobId, { status: "done", stepMessage: "Ready to review", ...material }) && cacheKey) {
+            saveGenerationCache(userId, cacheKey, material);
+          }
         } catch (error) {
           await updateGenerationJob(userId, jobId, {
             status: "failed", stepMessage: "Failed",
@@ -1825,6 +1942,7 @@ export function createApiApp() {
     job.resultGuideId = guideId;
     delete job.studySource;
     delete job.generatedTest;
+    job.previewResult = null;
     job.updatedAt = now;
     await save();
 
