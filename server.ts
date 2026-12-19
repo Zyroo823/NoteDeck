@@ -9,7 +9,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { activeMockTestType, AssessmentError, describeAssessment, exportAssessments, loadAssessment, startAssessment, submitAssessment } from "./server/assessments";
+import { activeMockTestType, AssessmentError, describeAssessment, exportAssessments, loadAssessment, lockMockAnswer, startAssessment, submitAssessment } from "./server/assessments";
 import { canPlayMatch } from "./src/lib/matchRound";
 import { prepareSprintSet } from "./src/lib/sprint/eligibility";
 import { startRound, finishRound } from "./server/match-rounds";
@@ -1623,6 +1623,7 @@ export function createApiApp() {
       dailyCap: DAILY_STUDY_POINT_LIMIT, recent: wallet.transactions.slice(0,20) });
   }));
   app.post("/api/assessments/:id/submit", assessmentWrite((data, req) => submitAssessment(data, req.params.id, req.body)));
+  app.post("/api/assessments/:id/feedback", assessmentWrite((data, req) => lockMockAnswer(data, req.params.id, req.body)));
 
   app.post(["/api/sets/:id/mock-test", "/api/sets/:id/practice-test"], requireAuth,
     quizGenerationLimit,
