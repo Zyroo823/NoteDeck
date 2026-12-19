@@ -161,8 +161,8 @@ export function AssistantFrame({ children, pageRef, pathname, userId, onNavigate
       <dialog ref={panel} id="notedeck-assistant" aria-labelledby="notedeck-assistant-title" aria-modal="true"
         onKeyDown={handleDialogKeys}
         onCancel={(event) => { event.preventDefault(); setPanelOpen(false); }}
-        className="assistant-dialog border border-slate-200 bg-white text-slate-900 shadow-2xl backdrop:bg-slate-950/45 dark:border-slate-800 dark:bg-[#141926] dark:text-slate-100">
-        <div className="flex h-full min-h-0 flex-col">
+        className="assistant-dialog overflow-hidden border border-slate-200 bg-white text-slate-900 shadow-2xl backdrop:bg-slate-950/45 dark:border-slate-800 dark:bg-[#141926] dark:text-slate-100">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden">
           <header className="flex shrink-0 items-center gap-2.5 border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
             <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
               <Sparkles aria-hidden="true" className="size-4" />
