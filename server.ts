@@ -18,7 +18,7 @@ import { startSprintRound, finishSprintRound } from "./server/sprint-rounds";
 import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
 import { readWallet } from "./server/wallet";
 import { closeGroupMock, groupMockMaterial, groupMockView, parseGroupMockAction, updateGroupMock } from "./server/group-mock";
-import { changeGroupMessage, groupMessageInput, groupMessageNotifications, groupMessageReports, groupMessages, groupNotificationCursor, sendGroupMessage } from "./server/group-chat";
+import { changeGroupMessage, changeGroupTyping, groupChatQuery, groupEditInput, groupMessageId, groupMessageInput, groupMessageNotifications, groupMessageReports, groupMessages, groupNotificationCursor, groupPinInput, groupReactionInput, groupTypingInput, sendGroupMessage, softDeleteGroupMessage, type ChatMessageChange } from "./server/group-chat";
 import { assessmentSource, hasCurrentQuizBank, identificationTermCount, PRACTICE_QUIZ_VERSION, QUIZ_DIFFICULTY_VERSION, type MockTest } from "./server/generated-test";
 import { MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES, practiceCards } from "./src/lib/quizFormat";
 import { addGeneratedCard, QuizBatchError, StudyGenerationError } from "./server/study-generation";
@@ -600,7 +600,7 @@ export function createApiApp() {
       folders: (db.folders ?? []).filter((record) => record.userId === user.id),
       studyGroups: studyGroupsForUser(db, user.id).map(({ id, name, ownerId, createdAt }) => ({ id, name, isOwner: ownerId === user.id, createdAt })),
       groupMessages: (db.studyGroups ?? []).flatMap(group => (group.messages ?? [])
-        .filter(message => message.senderId === user.id)
+        .filter(message => message.senderId === user.id && !message.deletedAt)
         .map(({ id, text, createdAt }) => ({ groupId: group.id, id, text, createdAt }))),
       groupMessageReports: (db.studyGroups ?? []).flatMap(group => (group.messages ?? [])
         .filter(message => message.reportedBy?.includes(user.id))
@@ -1031,31 +1031,67 @@ export function createApiApp() {
 
   const chatWriteLimit = rateLimit("group-chat", 20, "Too many chat actions. Wait a minute and try again.", (req: AuthedRequest) => req.userId!);
   const chatPath = `${studyGroupsPath}/:id/messages`;
-  function chatRoute(action: "read" | "send" | "delete" | "report") {
+  function chatRoute(action: "read" | "send" | "delete" | "report" | "edit" | "react" | "pin" | "typing") {
     return route(async (req: AuthedRequest, res) => {
       const userId = req.userId!;
-      const before = req.query.before;
-      if (before !== undefined && (typeof before !== "string" || before.length > 64)) throw new AssessmentError(400, "Invalid chat history cursor.");
+      if (!groupMessageId.safeParse(req.params.id).success) throw new AssessmentError(400, "Invalid group ID.");
+      const query = groupChatQuery.safeParse(req.query);
+      if (!query.success) throw new AssessmentError(400, "Invalid chat history cursor.");
+      const messageId = groupMessageId.safeParse(req.params.messageId);
+      let input: ChatMessageChange | undefined;
+      if (action === "delete" || action === "report") {
+        if (!z.strictObject({}).safeParse(req.body ?? {}).success) throw new AssessmentError(400, "Invalid chat action.");
+        input = { action };
+      }
+      if (action === "edit") {
+        const parsed = groupEditInput.safeParse(req.body);
+        if (!parsed.success) throw new AssessmentError(400, "Enter a message of 1–1,000 characters.");
+        input = { action, ...parsed.data };
+      }
+      if (action === "react") {
+        const parsed = groupReactionInput.safeParse(req.body);
+        if (!parsed.success) throw new AssessmentError(400, "Choose a valid reaction.");
+        input = { action, ...parsed.data };
+      }
+      if (action === "pin") {
+        const parsed = groupPinInput.safeParse(req.body);
+        if (!parsed.success) throw new AssessmentError(400, "Choose a pin action.");
+        input = { action, ...parsed.data };
+      }
       const page = await writeGroupChange(req, db => {
         const group = studyGroupsForUser(db, userId).find(entry => entry.id === req.params.id);
         if (!group) throw new AssessmentError(404, "Study group not found.");
         let changed = false;
         if (action === "send") {
-          const input = groupMessageInput.safeParse(req.body);
-          if (!input.success) throw new AssessmentError(400, "Enter a message of 1–1,000 characters.");
-          changed = sendGroupMessage(group, userId, input.data);
-        } else if (action !== "read") {
-          changed = changeGroupMessage(group, userId, String(req.params.messageId), action);
+          const parsed = groupMessageInput.safeParse(req.body);
+          if (!parsed.success) throw new AssessmentError(400, "Enter a message of 1–1,000 characters.");
+          if (db.studyGroups?.some(entry => entry.id !== group.id && entry.messages?.some(message => message.id === parsed.data.id))) {
+            throw new AssessmentError(409, "Message ID is already in use.");
+          }
+          changed = sendGroupMessage(group, userId, parsed.data);
+        } else if (action === "typing") {
+          const parsed = groupTypingInput.safeParse(req.body);
+          if (!parsed.success) throw new AssessmentError(400, "Invalid typing status.");
+          changed = changeGroupTyping(group, userId, parsed.data.typing);
+          return { changed, value: null };
+        } else if (input) {
+          if (!messageId.success) throw new AssessmentError(400, "Invalid message ID.");
+          changed = changeGroupMessage(group, userId, messageId.data, input);
         }
-        return { changed, value: groupMessages(db, group, userId, typeof before === "string" ? before : undefined) };
+        return { changed, value: groupMessages(db, group, userId, query.data.before, query.data.from) };
       });
-      res.json(page);
+      if (action === "typing") res.status(204).end();
+      else res.json(page);
     });
   }
   app.get(chatPath, rateLimit("group-chat-read", 60, "Too many chat refreshes. Wait a minute and try again.", (req: AuthedRequest) => req.userId!), chatRoute("read"));
   app.post(chatPath, chatWriteLimit, chatRoute("send"));
   app.delete(`${chatPath}/:messageId`, chatWriteLimit, chatRoute("delete"));
   app.post(`${chatPath}/:messageId/report`, chatWriteLimit, chatRoute("report"));
+  app.patch(`${chatPath}/:messageId`, chatWriteLimit, chatRoute("edit"));
+  app.put(`${chatPath}/:messageId/reaction`, chatWriteLimit, chatRoute("react"));
+  app.put(`${chatPath}/:messageId/pin`, chatWriteLimit, chatRoute("pin"));
+  app.post(`${chatPath}/typing`, rateLimit("group-chat-typing", 20, "Too many typing updates.", (req: AuthedRequest) => req.userId!), chatRoute("typing"));
 
   app.get(`${studyGroupsPath}/message-notifications`, rateLimit("group-message-notifications", 60, "Too many notification refreshes.", (req: AuthedRequest) => req.userId!),
     route((req: AuthedRequest, res) => {
@@ -1072,20 +1108,23 @@ export function createApiApp() {
     }));
 
   const reportsPath = "/api/admin/group-chat-reports";
-  app.get(reportsPath, requireAuth, route((req: AuthedRequest, res) => {
+  app.get(reportsPath, requireAuth, rateLimit("group-chat-report-read", 60, "Too many report refreshes.", (req: AuthedRequest) => req.userId!), route((req: AuthedRequest, res) => {
     if (req.db!.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
     res.set("Cache-Control", "private, no-store");
     res.json({ reports: groupMessageReports(req.db!) });
   }));
   app.post(`${reportsPath}/:id/:messageId`, requireAuth, chatWriteLimit, route(async (req: AuthedRequest, res) => {
-    const action = req.body?.action;
-    if (action !== "dismiss" && action !== "delete") throw new AssessmentError(400, "Choose a moderation action.");
+    const parsed = z.strictObject({ action: z.enum(["dismiss", "delete"]) }).safeParse(req.body);
+    if (!parsed.success || !groupMessageId.safeParse(req.params.id).success || !groupMessageId.safeParse(req.params.messageId).success) {
+      throw new AssessmentError(400, "Choose a moderation action.");
+    }
+    const { action } = parsed.data;
     const reports = await writeGroupChange(req, db => {
       if (db.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
       const group = db.studyGroups?.find(entry => entry.id === req.params.id);
       const message = group?.messages?.find(entry => entry.id === req.params.messageId);
-      if (!group || !message?.reportedBy?.length || message.reviewed) throw new AssessmentError(404, "Report not found.");
-      if (action === "delete") group.messages = group.messages!.filter(entry => entry.id !== message.id);
+      if (!group || !message?.reportedBy?.length || message.reviewed || message.deletedAt) throw new AssessmentError(404, "Report not found.");
+      if (action === "delete") softDeleteGroupMessage(message, req.userId!);
       else message.reviewed = true;
       return { changed: true, value: groupMessageReports(db) };
     });

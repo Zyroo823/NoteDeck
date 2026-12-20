@@ -97,6 +97,13 @@ export interface StudyGroupDetail extends StudyGroupSummary {
   members: ({ id: string; name: string; isOwner: boolean } & AvatarAppearance)[];
 }
 
+export interface GroupMessageQuote {
+  id: string;
+  senderName: string;
+  text: string;
+  unavailable?: boolean;
+}
+
 export interface GroupMessage extends AvatarAppearance {
   id: string;
   senderId: string;
@@ -104,14 +111,21 @@ export interface GroupMessage extends AvatarAppearance {
   text: string;
   createdAt: string;
   reported: boolean;
+  deletedAt?: string;
+  editedAt?: string;
+  reply?: GroupMessageQuote;
+  pinned?: boolean;
+  reactions?: { emoji: import("../lib/groupChat").GroupReactionEmoji; names: string[]; own: boolean }[];
 }
 
 export interface GroupMessagePage {
   messages: GroupMessage[];
   olderCursor: string | null;
+  pinned: GroupMessageQuote[];
+  typing: string[];
 }
 
-export type GroupMessageNotification = Omit<GroupMessage, "reported"> & {
+export type GroupMessageNotification = Pick<GroupMessage, "id" | "senderId" | "senderName" | "text" | "createdAt" | "avatarId" | "frameId" | "avatarUrl"> & {
   groupId: string;
   groupName: string;
 };

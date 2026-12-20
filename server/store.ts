@@ -76,6 +76,7 @@ export interface StudyGroupRecord {
   mockRound?: GroupMockRound;
   messages?: GroupMessageRecord[];
   messageSequence?: number;
+  typingByMember?: Record<string, number>;
   notificationStartByMember?: Record<string, number>;
 }
 

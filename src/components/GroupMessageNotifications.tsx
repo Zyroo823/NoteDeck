@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
 import { ProfileAvatar } from "./ProfileAvatar";
+import { publicText } from "../lib/publicText";
 import type { GroupMessageNotification, GroupMessageNotificationPage } from "../types/api";
 
 const notificationKey = (message: GroupMessageNotification) => `${message.groupId}:${message.id}`;
@@ -29,12 +30,12 @@ function MessageToast({ message, onDismiss, onOpen }: {
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
     onFocus={() => setFocused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
     <button type="button" onClick={() => onOpen(message.groupId)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:hover:bg-[#1C2336]"
-      aria-label={`Open ${message.groupName} chat. ${message.senderName}: ${message.text}`}>
-      <ProfileAvatar name={message.senderName} avatarId={message.avatarId} frameId={message.frameId} avatarUrl={message.avatarUrl} className="size-12 text-lg" />
+      aria-label={`Open ${publicText(message.groupName)} chat. ${publicText(message.senderName)}: ${publicText(message.text)}`}>
+      <ProfileAvatar name={publicText(message.senderName)} avatarId={message.avatarId} frameId={message.frameId} avatarUrl={message.avatarUrl} className="size-12 text-lg" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{message.senderName}</span>
-        <span className="block truncate text-xs font-medium text-indigo-700 dark:text-indigo-300">{message.groupName}</span>
-        <span className="mt-1 block truncate text-sm text-slate-600 dark:text-slate-400">{message.text}</span>
+        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{publicText(message.senderName)}</span>
+        <span className="block truncate text-xs font-medium text-indigo-700 dark:text-indigo-300">{publicText(message.groupName)}</span>
+        <span className="mt-1 block truncate text-sm text-slate-600 dark:text-slate-400">{publicText(message.text)}</span>
       </span>
     </button>
     <button type="button" onClick={() => onDismiss(key)} aria-label="Dismiss message notification" className="grid size-11 shrink-0 place-items-center rounded-xl text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:text-slate-400 dark:hover:bg-[#1C2336]">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Flag, RefreshCw } from "lucide-react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { publicText } from "../lib/publicText";
 import type { GroupMessageReport } from "../types/api";
 
 const reportsUrl = "/api/admin/group-chat-reports";
@@ -51,14 +52,14 @@ export function GroupChatReports() {
     {!reports && !error && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading reports…</p>}
     {reports?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">No messages awaiting review.</p>}
     {reports?.map(report => <article key={report.messageId} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400"><span>{report.groupName} · {report.senderName}</span><span>{report.reportCount} {report.reportCount === 1 ? "report" : "reports"} · <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString()}</time></span></div>
-      <p className="wrap-anywhere whitespace-pre-wrap text-sm">{report.text}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400"><span>{publicText(report.groupName)} · {publicText(report.senderName)}</span><span>{report.reportCount} {report.reportCount === 1 ? "report" : "reports"} · <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString()}</time></span></div>
+      <p className="wrap-anywhere whitespace-pre-wrap text-sm">{publicText(report.text)}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={secondary} onClick={() => void review(report, "dismiss")}>Dismiss report</button>
         <button type="button" disabled={busy} className="min-h-10 rounded-xl border border-red-300 px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40" onClick={() => setSelected(report)}>Remove message</button>
       </div>
     </article>)}
-    <ConfirmDialog open={Boolean(selected)} loading={busy} title="Remove reported message?" message="The message will be removed from the group chat for everyone."
+    <ConfirmDialog open={Boolean(selected)} loading={busy} title="Remove reported message?" message="The message will be marked as deleted for everyone in the group chat."
       confirmLabel="Remove message" onCancel={() => setSelected(undefined)} onConfirm={() => { if (selected) void review(selected, "delete"); }} />
   </section>;
 }

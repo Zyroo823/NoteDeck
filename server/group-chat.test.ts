@@ -89,6 +89,31 @@ test("group chat persists member messages and protects reports and moderation", 
   assert.equal((await api(`${path}/membership`, outsider, "DELETE")).status, 204);
   assert.equal((await api(`${chat}/${afterJoin}`, owner, "DELETE")).status, 200);
   assert.equal((await api(`${chat}/${otherId}`, member, "DELETE")).status, 403);
+  assert.equal((await api(`${chat}/${otherId}`, member, "PATCH", { text: "Unauthorized edit" })).status, 403);
+  assert.equal((await api(`${chat}/${id}`, owner, "PATCH", { text: "Owner cannot edit another author" })).status, 403);
+  assert.equal((await api(`${chat}/${id}`, member, "PATCH", { text: "Updated message" })).status, 200);
+  const edited = (await (await api(chat, owner)).json()).messages.find((entry: { id: string }) => entry.id === id);
+  assert.equal(edited.text, "Updated message");
+  assert(edited.editedAt);
+  assert.equal((await api(`${chat}/${id}/reaction`, outsider, "PUT", { emoji: "👍" })).status, 404);
+  assert.equal((await api(`${chat}/${id}/reaction`, member, "PUT", { emoji: "invalid" })).status, 400);
+  assert.equal((await api(`${chat}/${id}/reaction`, member, "PUT", { emoji: "👍" })).status, 200);
+  assert.equal((await api(`${chat}/${id}/reaction`, owner, "PUT", { emoji: "👍" })).status, 200);
+  const switched = await (await api(`${chat}/${id}/reaction`, member, "PUT", { emoji: "❤️" })).json();
+  assert.deepEqual(switched.messages.find((entry: { id: string }) => entry.id === id).reactions, [
+    { emoji: "👍", names: ["Owner"], own: false }, { emoji: "❤️", names: ["Member"], own: true },
+  ]);
+  const removedReaction = await (await api(`${chat}/${id}/reaction`, member, "PUT", { emoji: null })).json();
+  assert.deepEqual(removedReaction.messages.find((entry: { id: string }) => entry.id === id).reactions, [
+    { emoji: "👍", names: ["Owner"], own: false },
+  ]);
+  assert.equal((await api(`${chat}/${id}/pin`, member, "PUT", { pinned: true })).status, 403);
+  assert.equal((await api(`${chat}/${id}/pin`, owner, "PUT", { pinned: true })).status, 200);
+  assert.equal((await api(`${chat}/${afterJoin}`, owner, "PATCH", { text: "Cannot edit deleted" })).status, 409);
+  assert.equal((await api(`${chat}/typing`, member, "POST", { typing: true })).status, 204);
+  assert.deepEqual((await (await api(chat, owner)).json()).typing, ["Member"]);
+  assert.equal((await api(`${chat}/typing`, member, "POST", { typing: false })).status, 204);
+  assert.deepEqual((await (await api(chat, owner)).json()).typing, []);
   assert.equal((await api(`${chat}/${id}/report`, member, "POST")).status, 400);
   const reported = await api(`${chat}/${id}/report`, owner, "POST");
   assert.equal(reported.status, 200);
@@ -105,9 +130,15 @@ test("group chat persists member messages and protects reports and moderation", 
   assert.deepEqual(await (await notifications(member, memberBaseline.cursor)).json(), { cursor: {}, notifications: [] });
   assert.equal((await api(chat, member)).status, 404);
   assert.equal((await api(`/admin/group-chat-reports/${groupId}/${id}`, admin, "POST", { action: "delete" })).status, 200);
-  assert.equal((await (await api(chat, owner)).json()).messages.length, 1);
+  const moderated = await (await api(chat, owner)).json();
+  assert.equal(moderated.messages.length, 3);
+  const tombstone = moderated.messages.find((entry: { id: string }) => entry.id === id);
+  assert.equal(tombstone.text, "This message was deleted");
+  assert.equal(tombstone.reactions, undefined);
+  assert.equal(moderated.pinned.length, 0);
   assert.equal((await api(`${chat}/${otherId}`, owner, "DELETE")).status, 200);
-  assert.equal((await (await api(chat, owner)).json()).messages.length, 0);
+  const deleted = await (await api(chat, owner)).json();
+  assert(deleted.messages.every((entry: { deletedAt?: string }) => entry.deletedAt));
   const { sendGroupMessage } = await import("./group-chat");
   const snapshot = await store.readDb();
   const savedGroup = snapshot.studyGroups!.find(entry => entry.id === groupId)!;
@@ -170,4 +201,45 @@ test("unlimited history preserves every message and returns older pages without 
   assert.deepEqual(pages.flat(), group.messages!.map(message => message.id));
   removeUserFromStudyGroups(db, "member");
   assert(!group.messages!.some(message => message.senderId === "member"));
+});
+
+test("pin limit, replies, soft delete and member reaction uniqueness", async () => {
+  const { sendGroupMessage, changeGroupMessage, groupMessages } = await import("./group-chat");
+  const now = new Date().toISOString();
+  const group: import("./store").StudyGroupRecord = {
+    id: "group", name: "Group", ownerId: "owner", memberIds: ["owner", "member"],
+    inviteCode: "A".repeat(16), createdAt: now,
+  };
+  const db: import("./store").DatabaseState = {
+    users: [{ id: "owner", name: "Owner (Owner)", email: "owner@example.test", createdAt: now },
+      { id: "member", name: "Member", email: "member@example.test", createdAt: now }],
+    studyGroups: [group], studySets: [], cards: [], studyGuides: [], quizAttempts: [], generationJobs: [],
+  };
+  const ids = Array.from({ length: 4 }, () => randomUUID());
+  for (const id of ids) sendGroupMessage(group, "owner", { id, text: "Message" });
+  for (const id of ids.slice(0, 3)) changeGroupMessage(group, "owner", id, { action: "pin", pinned: true });
+  assert.throws(() => changeGroupMessage(group, "owner", ids[3], { action: "pin", pinned: true }), /3 maximum/);
+  assert.throws(() => changeGroupMessage(group, "member", ids[3], { action: "pin", pinned: true }), /Only the group owner/);
+  const replyId = randomUUID();
+  sendGroupMessage(group, "member", { id: replyId, text: "Reply", replyToId: ids[0] });
+  changeGroupMessage(group, "member", ids[0], { action: "react", emoji: "👍" });
+  changeGroupMessage(group, "member", ids[0], { action: "react", emoji: "❤️" });
+  assert.deepEqual(group.messages![0].reactions, [{ userId: "member", emoji: "❤️" }]);
+  assert.equal(groupMessages(db, group, "member").messages.at(-1)?.reply?.senderName, "Owner");
+  assert.equal(groupMessages(db, group, "member").messages.at(-1)?.reply?.text, "Message");
+  assert.throws(() => changeGroupMessage(group, "member", ids[0], "delete"), /Only the sender or group owner/);
+  changeGroupMessage(group, "owner", ids[0], "delete");
+  assert.equal(group.messages![0].deletedBy, "owner");
+  assert(group.messages![0].deletedAt);
+  assert.deepEqual(group.messages![0].reactions, []);
+  assert.throws(() => changeGroupMessage(group, "owner", ids[0], { action: "edit", text: "Edited" }), /deleted/);
+  changeGroupMessage(group, "owner", ids[3], { action: "pin", pinned: true });
+  const page = groupMessages(db, group, "member");
+  assert.equal(page.pinned.length, 3);
+  assert.equal(page.messages[0].text, "This message was deleted");
+  assert.equal(page.messages.at(-1)?.reply?.text, "This message was deleted");
+  assert.equal(groupMessages(db, group, "member", undefined, ids[2]).messages.length, 3);
+  assert.throws(() => sendGroupMessage(group, "member", { id: randomUUID(), text: "Reply", replyToId: randomUUID() }), /unavailable/);
+  assert.equal(changeGroupMessage(group, "member", replyId, "delete"), true);
+  assert.equal(groupMessages(db, group, "owner").messages.at(-1)?.text, "This message was deleted");
 });
