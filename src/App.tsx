@@ -1,4 +1,5 @@
 import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Loader2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AuthScreen } from "@/src/components/AuthScreen";
 import { AppShell } from "@/src/components/AppShell";
@@ -243,8 +244,8 @@ export default function App() {
 
   if (checkingAuth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-[#0B0E17]">
-        <div className="w-full max-w-md"><ListSkeleton label="Checking your session" /></div>
+      <div role="status" aria-label="Checking your session" className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-[#0B0E17]">
+        <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin text-[#5B6CFA]" />
       </div>
     );
   }
