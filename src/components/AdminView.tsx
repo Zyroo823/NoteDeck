@@ -205,7 +205,7 @@ export function AdminView({ currentUserId }: { currentUserId: string }) {
               <tr>
                 <th scope="col" aria-sort={sort.key === "name" ? sort.direction : undefined} className="w-[26%] px-2 py-3">{sortButton("name", "Name")}</th>
                 <th scope="col" className="px-2 py-3">Email</th>
-                <th scope="col" aria-sort={sort.key === "role" ? sort.direction : undefined} className="w-24 px-2 py-3 xl:w-34 xl:pl-4">{sortButton("role", "Role")}</th>
+                <th scope="col" aria-sort={sort.key === "role" ? sort.direction : undefined} className="w-36 px-2 py-3 xl:pl-4">{sortButton("role", "Role")}</th>
                 <th scope="col" aria-sort={sort.key === "createdAt" ? sort.direction : undefined} className="w-28 px-2 py-3 xl:w-36 xl:pl-4">{sortButton("createdAt", "Joined")}</th>
                 <th scope="col" className="w-40 px-2 py-3 text-right xl:w-44">Actions</th>
               </tr>
@@ -234,7 +234,7 @@ export function AdminView({ currentUserId }: { currentUserId: string }) {
                     <td role="cell" title={user.email} className="min-w-0 px-2 py-2 text-slate-600 max-xl:col-span-2 max-xl:p-0 max-xl:wrap-anywhere xl:truncate dark:text-slate-400">{user.email}</td>
                     <td role="cell" className="min-w-0 px-2 py-1.5 max-xl:p-0 xl:pl-4">
                       <span className="mb-1 block text-xs text-slate-600 xl:hidden dark:text-slate-400">Role</span>
-                      <div className="group relative w-full xl:max-w-24" tabIndex={protectedReason ? 0 : undefined}
+                      <div className="group relative w-full min-w-24 xl:max-w-28" tabIndex={protectedReason ? 0 : undefined}
                         aria-describedby={protectedReason ? roleHelpId : undefined}>
                         <select value={user.role} aria-label={`Role for ${user.email}`} disabled={!!busy || !!protectedReason}
                           onChange={(event) => {
