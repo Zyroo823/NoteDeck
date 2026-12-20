@@ -1,5 +1,5 @@
 import { type MouseEvent, type ReactNode } from "react";
-import { Activity, ClipboardCheck, ClipboardList, FileText, Folder, Gamepad2, Home, Layers, UsersRound } from "lucide-react";
+import { Activity, ClipboardCheck, ClipboardList, FileText, Folder, Gamepad2, Home, Layers, Plus, UsersRound } from "lucide-react";
 import { mockTestPath } from "@/src/lib/assessmentRoutes";
 import type { FolderSummary } from "@/src/types/api";
 
@@ -14,7 +14,7 @@ export interface AppNavigationProps {
 const sidebarSurface = "border-slate-200 bg-white dark:border-slate-800 dark:bg-[#131826]";
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500";
 const navItem = "relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium";
-const sectionLabel = "mb-1.5 px-3 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400";
+const sectionLabel = "mb-1.5 px-3 text-xs font-semibold text-slate-600 dark:text-slate-400";
 const soonBadge = "ml-auto rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-[#1C2336] dark:text-slate-300";
 
 export function AppNavigation({ folders, foldersFailed, currentPath, onNavigate, hideHome }: AppNavigationProps) {
@@ -78,6 +78,9 @@ export function AppNavigation({ folders, foldersFailed, currentPath, onNavigate,
       </div>
       <div>
         <h2 className={sectionLabel}>Folders</h2>
+        <ul className="space-y-0.5">
+          <li>{navLink("/folders/new", "New folder", <Plus aria-hidden="true" className="size-5 shrink-0" />)}</li>
+        </ul>
         {folders?.length ? (
           <ul className="space-y-0.5">
             {[...folders].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name }) => (
