@@ -48,19 +48,14 @@ export const assistantFaq = [
     answer: "You can create an account with email and password or use **Continue with Gmail** when it is configured. NoteDeck is a project preview and currently has no paid plans or checkout. Settings lets you export or delete your account data.",
   },
   {
-    question: "What is the difference between Ask AI and NoteDeck Assistant?",
-    topic: /ask ai.*(?:assistant|difference|vs)|(?:assistant|difference|vs).*ask ai/i,
-    answer: "**Ask AI** is the chat tab inside a flashcard set. It answers from that set's saved notes or cards, and its conversation is saved with the set. **NoteDeck Assistant** is available throughout the app. It answers NoteDeck questions and can also help with the set or guide you have open. Its conversation stays in the current page session.",
-  },
-  {
     question: "How do study groups work?",
     topic: /study group|invite code|join.*group/i,
     answer: "Open **Study groups** from the sidebar. Create a group and share its invite code privately, or use **Join with a code** to join a friend's group. The owner can open a **Group Mock Test** lobby. Join before it starts, submit by the shared deadline, and check the leaderboard after the round for rankings and bonus Study Points. Personal study materials stay in each member's library.",
   },
   {
     question: "What do the AI chat features use?",
-    topic: /privacy|ask ai|assistant|my notes|data/i,
-    answer: "The assistant can answer from the saved set or study guide you have open. Its conversation stays in the current page session. If you send a question while signed in, NoteDeck sends it, limited recent chat turns, and relevant material to Google Gemini. The separate **Ask AI** tab keeps its chat with the set.",
+    topic: /privacy|assistant|my notes|data/i,
+    answer: "The assistant can answer from the saved set or study guide you have open. Its conversation stays in the current page session. If you send a question while signed in, NoteDeck sends it, limited recent chat turns, and relevant material to Google Gemini.",
   },
   { ...studyPointsFaq, topic: /\bstudy points?\b/i },
 ] as const;

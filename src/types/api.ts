@@ -170,12 +170,6 @@ export interface StudyChatTurn {
   createdAt: string;
 }
 
-export interface StudyChatDetail {
-  turns: StudyChatTurn[];
-  source: "notes" | "cards";
-  sourceTruncated: boolean;
-}
-
 export interface StudyGuideDetail {
   id: string;
   setId: string | null;

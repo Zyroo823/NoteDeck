@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, typ
 import { Check, ClipboardCheck, Ellipsis, FileText, Gamepad2, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cardInputSchema, type AccountSettings } from "@/src/lib/schemas";
 import { FlashcardViewer } from "@/src/components/FlashcardViewer";
-import { StudyChat } from "@/src/components/StudyChat";
 import { AssessmentSession } from "@/src/components/TestMode";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import type { StudySetDetail } from "@/src/types/api";
@@ -14,7 +13,7 @@ import { LearningVideos } from "./LearningVideos";
 interface StudySetViewProps {
   matchButtonRef?: (button: HTMLButtonElement | null) => void;
   setId: string;
-  mode: "flashcards" | "test" | "chat" | "videos";
+  mode: "flashcards" | "test" | "videos";
   preferences?: AccountSettings;
   onNavigate: (path: string) => void;
   onOpenGenerate: () => void;
@@ -23,7 +22,6 @@ interface StudySetViewProps {
 const studyModes = [
   { id: "flashcards", label: "Flashcards", icon: Layers },
   { id: "test", label: "Test", icon: ClipboardCheck },
-  { id: "chat", label: "Ask AI" },
   { id: "videos", label: "Videos" },
 ] as const;
 
@@ -334,7 +332,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
       <div
         role="tablist"
         aria-label="Study mode"
-        className="grid min-w-[min(100%,24rem)] flex-1 grid-cols-2 gap-2 @min-[28rem]:grid-cols-4 sm:gap-3"
+        className="grid min-w-[min(100%,24rem)] flex-1 grid-cols-2 gap-2 @min-[28rem]:grid-cols-3 sm:gap-3"
       >
         {studyModes.map((tab, index) => {
           const Icon = "icon" in tab ? tab.icon : undefined;
@@ -370,9 +368,6 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
             practiceCardCount={practiceCards(detail.cards).length}
             preferences={preferences} onAttemptSaved={() => { void loadSet(true); }} /> :
             <p role="status">Loading study preferences…</p>}
-      </div>
-      <div id="study-panel-chat" role="tabpanel" aria-labelledby="study-tab-chat" hidden={mode !== "chat"}>
-        {mode === "chat" && <StudyChat key={setId} setId={setId} title={detail.set.title} />}
       </div>
       <div id="study-panel-videos" role="tabpanel" aria-labelledby="study-tab-videos" hidden={mode !== "videos"}>
         {mode === "videos" && <LearningVideos key={setId} setId={setId}

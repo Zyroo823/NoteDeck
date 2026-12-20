@@ -10,7 +10,7 @@ const quizOptions = ["Chloroplasts", "Mitochondria", "Ribosomes"];
 
 const features = [
   { title: "Generate from your notes", description: "Paste class notes or upload a PDF, PowerPoint, or Word document. NoteDeck turns the material into a draft set of flashcards and a study guide." },
-  { title: "Ask AI about a set", description: "Ask for an explanation, compare two concepts, or find out what to review first. Answers draw on the material in your set." },
+  { title: "NoteDeck Assistant", description: "Get help understanding your saved study material or finding your way around NoteDeck." },
   { title: "Organize sets in folders", description: "Group your sets by class, topic, or exam so you can find them again when it’s time to study." },
 ];
 
@@ -25,10 +25,9 @@ const questions = [
   { question: "What can I upload?", answer: <>Upload up to two PDF, PowerPoint (.pptx), or Word (.docx) files at a time. Each file can be up to 25 MB. You can also paste text directly.</> },
   { question: "Can I make flashcards myself?", answer: <>Yes. Create a flashcard set and enter your own terms and definitions.</> },
   { question: "Can I edit what AI generates?", answer: <>Yes. You can edit the generated flashcards and the study guide summary in the preview before saving.</> },
-  { question: "What does Ask AI use to answer questions?", answer: <>Ask AI uses the source text saved with your generated set and its list of terms. For a set you made manually, it uses your flashcards.</> },
   {
     question: "What happens to the notes I submit?",
-    answer: <>When you generate with AI, NoteDeck sends the material you submit to Google Gemini. When you save the set, NoteDeck keeps the extracted text for Ask AI. Read the <a href="/privacy" className={`rounded-sm font-semibold text-indigo-700 underline underline-offset-2 dark:text-indigo-300 ${focus}`}>Privacy Policy</a> for details.</>,
+    answer: <>When you generate with AI, NoteDeck sends the material you submit to Google Gemini. When you save the set, NoteDeck keeps the extracted text with your study material. Read the <a href="/privacy" className={`rounded-sm font-semibold text-indigo-700 underline underline-offset-2 dark:text-indigo-300 ${focus}`}>Privacy Policy</a> for details.</>,
   },
 ];
 

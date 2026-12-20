@@ -37,7 +37,6 @@ import {
   setPasswordSchema,
   settingsProfileUpdateSchema,
   signupSchema,
-  studyChatInputSchema,
   studyGroupInviteSchema,
   studyGroupNameSchema,
   studySetInputSchema,
@@ -68,7 +67,7 @@ import {
 } from "./server/store";
 import { extractFromUploadedFiles, UploadContentError, type ExtractedSourcePayload } from "./server/extract";
 import { clearGenerationCache, generationCacheKey, readGenerationCache, saveGenerationCache } from "./server/generation-cache";
-import { answerAssistantQuestion, answerStudyQuestion, captureStudySource, generateSavedQuiz, generateStudyMaterials, isGeminiRateLimited, isGeminiUnavailable } from "./server/ai";
+import { answerAssistantQuestion, captureStudySource, generateSavedQuiz, generateStudyMaterials, isGeminiRateLimited, isGeminiUnavailable } from "./server/ai";
 import { buildAssistantContext } from "./server/assistant-context";
 import { getNotificationInbox, markNotificationsRead } from "./server/notifications";
 import { assistantRequestSchema } from "./src/chatbot/assistant";
@@ -84,7 +83,6 @@ import { z } from "zod";
 
 const COOKIE_NAME = SESSION_COOKIE;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-const MAX_SAVED_CHAT_TURNS = 100;
 
 const settingsErrorCodes: Record<number, string> = {
   400: "invalid_request", 401: "unauthenticated", 403: "forbidden", 404: "not_found",
@@ -190,17 +188,6 @@ function isLastActiveAdmin(user: UserRecord, users: UserRecord[]): boolean {
     !users.some((other) => other.id !== user.id && other.role === "admin" && !other.suspended);
 }
 
-function openChatSet(req: AuthedRequest, res: Response) {
-  const { data, save } = openStudyData(req.userId!, req.db!);
-  const set = data.studySets.find((record) => record.id === req.params.id);
-  res.set("Cache-Control", "private, no-store");
-  if (!set) {
-    res.status(403).json({ error: "Ask AI is available only to the owner of this set." });
-    return null;
-  }
-  return { data, set, save };
-}
-
 async function updateGenerationJob(userId: string, jobId: string, update: Partial<GenerationJobRecord>) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const db = await readDb();
@@ -235,7 +222,6 @@ export function createApiApp() {
     next();
   });
   app.use("/api", requireSameOrigin);
-  const chatsInProgress = new Set<string>();
   app.use(cookieParser(process.env.SESSION_SECRET));
   app.use(express.json({ limit: "2mb" }));
 
@@ -1303,110 +1289,6 @@ export function createApiApp() {
 
     res.json({ ok: true });
   }));
-
-  app.route("/api/sets/:id/chat")
-    .get(requireAuth, (req: AuthedRequest, res) => {
-      const chat = openChatSet(req, res);
-      if (!chat) return;
-      res.json({
-        turns: chat.set.chatTurns ?? [],
-        source: chat.set.studySource ? "notes" : "cards",
-        sourceTruncated: chat.set.studySource?.truncated ?? false,
-      });
-    })
-    .post(
-      requireAuth,
-      rateLimit("study-chat", 10, "Too many questions. Wait a minute and try again.", (req: AuthedRequest) => req.userId!),
-      route(async (req: AuthedRequest, res) => {
-        const chat = openChatSet(req, res);
-        if (!chat) return;
-        const { data, set } = chat;
-        const parsed = studyChatInputSchema.safeParse(req.body);
-        const question = parsed.success ? cleanPlainText(parsed.data.question) : "";
-        if (!parsed.success || !question) {
-          res.status(400).json({
-            error: parsed.success ? "Enter a question." : parsed.error.issues[0]?.message ?? "Invalid question.",
-          });
-          return;
-        }
-        const { requestId } = parsed.data;
-        const turns = set.chatTurns ?? [];
-        const savedTurn = turns.find((turn) => turn.id === requestId);
-        if (savedTurn) {
-          if (savedTurn.question !== question) {
-            res.status(409).json({ error: "This request has already been used for a different question." });
-            return;
-          }
-          res.json({ turns });
-          return;
-        }
-        if (chatsInProgress.has(set.id)) {
-          res.status(409).json({ error: "An answer is already in progress for this set. Try again in a moment." });
-          return;
-        }
-        if (turns.length >= MAX_SAVED_CHAT_TURNS) {
-          res.status(409).json({ error: "This chat is full. Clear it to start a new conversation." });
-          return;
-        }
-
-        const cards = data.cards
-          .filter((card) => card.setId === set.id)
-          .sort((a, b) => a.position - b.position);
-        const terms = cards.map((card) => card.term);
-        const source = set.studySource?.text ?? cards
-          .map((card) => `${card.term}: ${card.definition}`)
-          .join("\n\n");
-        if (!source.trim()) {
-          res.status(422).json({ error: "Add a flashcard to give Ask AI some material to use." });
-          return;
-        }
-
-        chatsInProgress.add(set.id);
-        try {
-          let answer: string;
-          try {
-            answer = await answerStudyQuestion(source, terms, question, turns);
-          } catch {
-            res.status(502).json({ error: "Could not get an answer from Gemini. Please try again." });
-            return;
-          }
-
-          // The account or set may have been removed while Gemini was answering.
-          req.db = await readDb();
-          if (verifySessionToken(req.cookies?.[COOKIE_NAME], req.db) !== req.userId) {
-            res.status(401).json({ error: "Your session expired. Please log in again." });
-            return;
-          }
-          const latest = openChatSet(req, res);
-          if (!latest) return;
-          const updatedTurns = [
-            ...(latest.set.chatTurns ?? []),
-            { id: requestId, question, answer, createdAt: new Date().toISOString() },
-          ];
-          latest.set.chatTurns = updatedTurns;
-          await latest.save();
-          res.json({ turns: updatedTurns });
-        } catch (error) {
-          if (error instanceof StoreConflict) throw error;
-          res.status(500).json({ error: "Could not save the answer. Please try again." });
-        } finally {
-          chatsInProgress.delete(set.id);
-        }
-      }),
-    )
-    .delete(requireAuth, route(async (req: AuthedRequest, res) => {
-      const chat = openChatSet(req, res);
-      if (!chat) return;
-      if (chatsInProgress.has(chat.set.id)) {
-        res.status(409).json({ error: "Wait for the current answer before clearing the chat." });
-        return;
-      }
-      if (chat.set.chatTurns?.length) {
-        delete chat.set.chatTurns;
-        await chat.save();
-      }
-      res.json({ turns: [] });
-    }));
 
   app.post("/api/sets/:id/cards", requireAuth, route(async (req: AuthedRequest, res) => {
     const parsed = cardInputSchema.safeParse(req.body);

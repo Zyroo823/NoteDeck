@@ -185,13 +185,6 @@ export const markNotificationsReadSchema = z.object({
   ids: z.array(z.string().min(1).max(256)).min(1).max(NOTIFICATION_INBOX_LIMIT),
 });
 
-export const MAX_CHAT_QUESTION_CHARS = 1000;
-
-export const studyChatInputSchema = z.object({
-  requestId: z.uuid(),
-  question: z.string().trim().min(1, "Enter a question.").max(MAX_CHAT_QUESTION_CHARS, "Use 1,000 characters or fewer."),
-});
-
 export const pastedTextSchema = z.object({
   text: z
     .string()

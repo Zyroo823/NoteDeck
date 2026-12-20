@@ -373,7 +373,7 @@ export default function App() {
               button.focus();
             }
           }}
-          mode={modeParam === "test" || modeParam === "chat" || modeParam === "videos" ? modeParam : "flashcards"}
+          mode={modeParam === "test" || modeParam === "videos" ? modeParam : "flashcards"}
           onNavigate={navigate}
           onOpenGenerate={() => setGenerateOpen(true)}
         />
