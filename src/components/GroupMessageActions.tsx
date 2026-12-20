@@ -32,7 +32,7 @@ function messageActions(message: GroupMessage, userId: string, isOwner: boolean)
 }
 
 function ReactionPicker({ message, busy, onReact, large }: Pick<ActionsProps, "message" | "busy" | "onReact"> & { large?: boolean }) {
-  return <div className="flex items-center justify-between gap-0.5" role="group" aria-label="Choose a reaction">
+  return <div className={`flex flex-wrap items-center justify-between gap-0.5 ${large ? "justify-evenly" : ""}`} role="group" aria-label="Choose a reaction">
     {GROUP_REACTIONS.map(emoji => {
       const own = message.reactions?.some(reaction => reaction.emoji === emoji && reaction.own) ?? false;
       return <button key={emoji} type="button" aria-pressed={own} aria-label={`React ${emoji}`} disabled={busy}
@@ -173,7 +173,7 @@ export function MessageActionSheet({ message, onClose, ...props }: Omit<ActionsP
     onCancel={event => { event.preventDefault(); onClose(); }}
     onPointerDown={event => { backdropDown.current = event.target === event.currentTarget; }}
     onClick={event => { if (backdropDown.current && event.target === event.currentTarget) onClose(); backdropDown.current = false; }}
-    className="fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-2xl border border-slate-200 bg-white p-0 text-slate-900 backdrop:bg-black/50 dark:border-slate-700 dark:bg-[#141926] dark:text-slate-100 sm:mx-auto sm:max-w-md">
+    className="fixed inset-x-0 top-auto bottom-0 m-0 max-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-none overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-0 text-slate-900 backdrop:bg-black/50 dark:border-slate-700 dark:bg-[#141926] dark:text-slate-100 sm:mx-auto sm:max-w-md">
     {message && open && <motion.div key={message.id} initial={{ opacity: 0, transform: reduced ? "none" : "translateY(16px)" }}
       animate={{ opacity: 1, transform: "translateY(0)" }} transition={{ duration: 0.22, ease }}
       className="space-y-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">

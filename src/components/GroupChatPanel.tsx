@@ -306,7 +306,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
           setShowBottom(!atBottom);
           if (atBottom) setNewCount(0);
         }}
-        className="relative h-[min(52dvh,34rem)] min-h-64 space-y-1.5 overflow-y-auto overscroll-contain bg-slate-50/70 px-3 py-5 sm:px-5 dark:bg-[#0B0E17]">
+        className="relative h-[clamp(10rem,36dvh,24rem)] space-y-1.5 overflow-y-auto md:h-[min(52dvh,34rem)] md:min-h-64 md:overscroll-contain bg-slate-50/70 px-3 py-5 sm:px-5 dark:bg-[#0B0E17]">
         {olderCursor && <div className="mb-3 text-center"><button type="button" className={smallButton} disabled={busy} onClick={loadOlder}><ChevronUp className="size-4" aria-hidden="true" /> Older messages</button></div>}
         {messages === undefined && !pollError && <p role="status" className={`text-center ${muted}`}>Loading messages…</p>}
         {messages?.length === 0 && !denied && <div className="grid min-h-full place-content-center gap-2 px-3 text-center">
@@ -357,7 +357,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
                   {message.reactions.map(reaction => <button key={reaction.emoji} type="button" disabled={busy} aria-pressed={reaction.own}
                     title={reaction.names.map(publicText).join(", ")} aria-label={`${reaction.emoji}, ${reaction.names.map(publicText).join(", ")}`}
                     onClick={() => void onReact(message, reaction.emoji)}
-                    className={`flex min-h-7 items-center gap-1 rounded-full border px-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${reaction.own
+                    className={`flex min-h-9 items-center gap-1 rounded-full md:min-h-7 border px-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${reaction.own
                       ? "border-indigo-400 bg-indigo-100 text-indigo-800 dark:border-indigo-500 dark:bg-indigo-500/20 dark:text-indigo-200"
                       : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#141926] dark:text-slate-300"}`}>
                     <span className="text-sm">{reaction.emoji}</span>{reaction.names.length}
@@ -374,11 +374,11 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         <ArrowDown className="size-4" aria-hidden="true" />{newCount ? `${newCount} new ${newCount === 1 ? "message" : "messages"}` : "Latest messages"}
       </button>}
     </div>
-    <form onSubmit={event => void send(event)} className="space-y-2 border-t border-slate-200 p-3 sm:p-4 dark:border-slate-800">
+    <form onSubmit={event => void send(event)} className="sticky bottom-0 z-20 space-y-2 rounded-b-2xl border-t border-slate-200 bg-white p-3 sm:p-4 md:static dark:border-slate-800 dark:bg-[#141926]">
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
       {pollError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{pollError}</p>}
       {notice && notice !== "Copied" && <p role="status" className={muted}>{notice}</p>}
-      <p role="status" className={`min-h-4 ${muted}`}>{typing.length > 0 ? `${typing.map(publicText).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…` : ""}</p>
+      <p role="status" className={`empty:hidden ${muted}`}>{typing.length > 0 ? `${typing.map(publicText).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…` : ""}</p>
       {reply && <div className="flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 dark:bg-[#1C2336]">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">Replying to {publicText(reply.senderName)}</p>
@@ -390,7 +390,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         <textarea ref={composer} aria-label="Message" placeholder="Message your study group…" rows={2} maxLength={GROUP_MESSAGE_LIMIT}
           value={draft} disabled={busy || denied} onChange={event => updateDraft(event.target.value)}
           onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(event); } }}
-          className={`${inputStyle} min-h-12 flex-1`} />
+          className={`${inputStyle} min-h-12 flex-1 max-md:text-base`} />
         <button type="submit" disabled={busy || denied || !draft.trim()} aria-label="Send message" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#494bd2] px-3.5 font-semibold text-white hover:bg-[#3739aa] disabled:opacity-50 sm:px-4"><Send className="size-4" aria-hidden="true" /><span className="hidden text-sm sm:inline">Send</span></button>
       </div>
       <div className={`flex flex-wrap justify-between gap-2 ${muted}`}><span>Keep chat respectful.</span><span className="font-mono-nums">{draft.length}/{GROUP_MESSAGE_LIMIT}</span></div>
