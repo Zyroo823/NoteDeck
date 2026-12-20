@@ -9,6 +9,7 @@ import type { StudyCardItem } from "@/src/lib/studyLogic";
 import { practiceCards } from "@/src/lib/quizFormat";
 import { StudyCoverageReport, studyTopicHeadings } from "./StudyCoverageReport";
 import { LearningVideos } from "./LearningVideos";
+import { PublishControl } from "./PublishControl";
 
 interface StudySetViewProps {
   matchButtonRef?: (button: HTMLButtonElement | null) => void;
@@ -278,6 +279,12 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
         </div>
 
         <div className="flex w-full flex-wrap items-center justify-start gap-2 sm:w-auto sm:justify-end">
+          <PublishControl key={`${setId}:${mode === "test" ? "practice" : "flashcards"}`} setId={setId}
+            kind={mode === "test" ? "practice" : "flashcards"}
+            initial={detail.set.publications?.[mode === "test" ? "practice" : "flashcards"]}
+            ready={mode === "test" ? Boolean(detail.set.practiceQuizReady) : detail.cards.length > 0}
+            onSaved={publication => setDetail(previous => previous && ({ ...previous, set: { ...previous.set,
+              publications: { ...previous.set.publications, [mode === "test" ? "practice" : "flashcards"]: publication } } }))} />
           {detail.linkedGuideId ? (
             <button
               type="button"
@@ -366,7 +373,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
         {preferences ? <AssessmentSession key={detail.set.updatedAt} setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
             readyBank={detail.set.practiceQuizReady}
             practiceCardCount={practiceCards(detail.cards).length}
-            preferences={preferences} onAttemptSaved={() => { void loadSet(true); }} /> :
+            preferences={preferences} onBankPrepared={() => { void loadSet(true); }} onAttemptSaved={() => { void loadSet(true); }} /> :
             <p role="status">Loading study preferences…</p>}
       </div>
       <div id="study-panel-videos" role="tabpanel" aria-labelledby="study-tab-videos" hidden={mode !== "videos"}>

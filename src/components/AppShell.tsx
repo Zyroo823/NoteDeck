@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bell,
   CircleStar,
@@ -11,7 +11,6 @@ import {
   LogOut,
   Moon,
   Plus,
-  Search,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -21,6 +20,7 @@ import type { AuthUser, FolderSummary } from "@/src/types/api";
 import { AppSidebar } from "@/src/components/AppSidebar";
 import { MobileNavigation } from "@/src/components/MobileNavigation";
 import { ProfileAvatar } from "@/src/components/ProfileAvatar";
+import { LibrarySearch } from "./LibrarySearch";
 
 interface AppShellProps {
   user: AuthUser;
@@ -53,7 +53,6 @@ export function AppShell({
   onRefreshNotifications,
   children,
 }: AppShellProps) {
-  const [searchInput, setSearchInput] = useState(searchQuery);
   const [createOpen, setCreateOpen] = useState(false);
   const [balance, setBalance] = useState<number>();
   useEffect(() => {
@@ -76,10 +75,6 @@ export function AppShell({
 
   const createRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setSearchInput(searchQuery);
-  }, [searchQuery]);
 
   useEffect(() => {
     setCreateOpen(false);
@@ -109,16 +104,6 @@ export function AppShell({
       window.removeEventListener("keydown", handleEsc);
     };
   }, []);
-
-  function searchLibrary(query: string) {
-    const trimmed = query.trim();
-    onNavigate(trimmed ? `/library?q=${encodeURIComponent(trimmed)}` : "/library");
-  }
-
-  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    searchLibrary(searchInput);
-  }
 
   function createActions(close: () => void, desktop = false) {
     const actions = [
@@ -155,22 +140,7 @@ export function AppShell({
           <span className="text-base font-bold tracking-tight">NoteDeck</span>
         </button>
 
-        <form onSubmit={handleSearchSubmit} className="hidden min-w-0 max-w-xl flex-1 md:block">
-          <label htmlFor="top-search-library" className="sr-only">
-            Search your library
-          </label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input
-              id="top-search-library"
-              type="search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search your library"
-              className="h-10 w-full rounded-full border border-slate-200 bg-slate-100 pl-9 pr-2 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] max-[360px]:placeholder:text-xs sm:pl-10 sm:pr-4 dark:border-slate-800 dark:bg-[#141926] dark:text-slate-100"
-            />
-          </div>
-        </form>
+        <LibrarySearch key={currentPath} initialQuery={searchQuery} user={user} onNavigate={onNavigate} />
 
         <div className="flex items-center gap-2 shrink-0">
           <a href="/profile" onClick={event => {
@@ -333,7 +303,7 @@ export function AppShell({
         <a href="/cookies" className="hover:underline focus-visible:underline">Cookie Policy</a>
       </footer>
       <MobileNavigation folders={folders} foldersFailed={foldersFailed} currentPath={currentPath} onNavigate={onNavigate}
-        searchQuery={searchQuery} createActions={createActions}
+        searchQuery={searchQuery} user={user} createActions={createActions}
         onOpenPanel={() => { setCreateOpen(false); setProfileOpen(false); }} />
     </div>
   );

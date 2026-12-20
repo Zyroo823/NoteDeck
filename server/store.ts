@@ -13,6 +13,7 @@ import type { SprintRoundRecord } from "./sprint-rounds";
 import type { GroupMockRound } from "./group-mock";
 import type { GroupMessageRecord } from "./group-chat";
 import { recordChanges, recordSnapshot, restoreRecords, storageRecords, type Collection, type StoredRecord } from "./record-storage";
+import type { Publications } from "../src/types/discovery";
 
 export interface UserRecord {
   id: string;
@@ -41,6 +42,7 @@ export interface StudySetRecord {
   userId: string;
   folderId: string | null;
   title: string;
+  publications?: Publications;
   sourceType: "manual" | "ai" | "audio";
   studySource?: StudySource;
   coverage?: StudyCoverage;
@@ -153,6 +155,7 @@ export const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 let database: ReturnType<typeof postgres> | undefined;
 let storageFormat: 1 | 2 = 1;
 let avatarTableAvailable = false;
+let publicationSearchAvailable = false;
 const avatarSnapshots = new WeakMap<DatabaseState, Map<string, string>>();
 const snapshots = new WeakMap<DatabaseState, string>();
 const recordSnapshots = new WeakMap<DatabaseState, { revision: string; records: Map<string, string> }>();
@@ -186,6 +189,8 @@ export async function initializeStorage(): Promise<void> {
   storageFormat = storage.storage_format;
   const [avatarTable] = await database<{ available: boolean }[]>`select to_regclass('notedeck_private.user_avatars') is not null as available`;
   avatarTableAvailable = avatarTable.available;
+  const [publicationTable] = await database<{ available: boolean }[]>`select to_regclass('notedeck_private.study_publications') is not null as available`;
+  publicationSearchAvailable = storageFormat === 2 && publicationTable.available;
   // Legacy storage remains usable during a rolling deployment. Restart after migration.
   if (storageFormat === 1) return;
   await clearExpiredVideoResults();
@@ -381,6 +386,21 @@ export async function readDb(): Promise<DatabaseState> {
 
 export function avatarStorageReady() {
   return !database || avatarTableAvailable;
+}
+
+// PostgreSQL filters indexed titles/tags; the authenticated snapshot supplies the
+// current visibility, counts and strictly projected response fields.
+export async function discoveryCandidates(query: string) {
+  if (!database || !publicationSearchAvailable) return undefined;
+  const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+  const rows = await database<{ id: string; kind: string }[]>`
+    select set_id as id, kind from notedeck_private.study_publications
+    where is_public and (title ilike ${pattern} or notedeck_private.publication_tags_text(tags) ilike ${pattern})
+    union all
+    select record_id as id, 'users' as kind from notedeck_private.users
+    where payload->>'name' ilike ${pattern}
+  `;
+  return new Set(rows.map(({ kind, id }) => `${kind}:${id}`));
 }
 
 async function loadAvatarUrls(state: DatabaseState) {

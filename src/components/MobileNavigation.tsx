@@ -1,11 +1,13 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Home, Menu, MessageCircle, Plus, Search, X } from "lucide-react";
 import { AppNavigation, type AppNavigationProps } from "@/src/components/AppSidebar";
-import { MobileLibrarySearch } from "@/src/components/MobileLibrarySearch";
+import { LibrarySearch } from "./LibrarySearch";
+import type { AuthUser } from "../types/api";
 import { AssistantLauncherContext } from "@/src/chatbot/launcher";
 
 interface MobileNavigationProps extends AppNavigationProps {
   searchQuery: string;
+  user: AuthUser;
   onOpenPanel: () => void;
   createActions: (close: () => void) => ReactNode;
 }
@@ -23,7 +25,7 @@ const inactive = "text-slate-600 dark:text-slate-400";
 const active = "text-indigo-700 dark:text-indigo-300";
 const iconPill = "grid h-8 w-14 max-w-full place-items-center rounded-full";
 
-export function MobileNavigation({ folders, foldersFailed, currentPath, onNavigate, searchQuery, onOpenPanel, createActions }: MobileNavigationProps) {
+export function MobileNavigation({ folders, foldersFailed, currentPath, onNavigate, searchQuery, user, onOpenPanel, createActions }: MobileNavigationProps) {
   const assistant = useContext(AssistantLauncherContext);
   const [panel, setPanel] = useState<Panel | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -118,7 +120,7 @@ export function MobileNavigation({ folders, foldersFailed, currentPath, onNaviga
         className={`fixed inset-x-0 m-0 w-full max-w-none text-slate-900 dark:text-slate-100 ${panel === "search"
           ? "inset-y-0 h-dvh max-h-none overflow-hidden bg-slate-50 dark:bg-[#0B0E17]"
           : "top-auto bottom-0 max-h-[calc(100dvh-env(safe-area-inset-top)-1rem)] overflow-y-auto rounded-t-3xl border border-slate-200 bg-white shadow-2xl backdrop:bg-slate-950/55 dark:border-slate-800 dark:bg-[#141926]"}`}>
-        {panel === "search" ? <MobileLibrarySearch initialQuery={searchQuery} onClose={close} onNavigate={navigate} /> : panel && (
+        {panel === "search" ? <LibrarySearch initialQuery={searchQuery} user={user} onClose={close} onNavigate={navigate} /> : panel && (
           <div className="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <div className="mb-2 flex items-center justify-between gap-3">
               <h2 id="mobile-navigation-title" className="text-lg font-bold tracking-tight">{panels[panel].title}</h2>

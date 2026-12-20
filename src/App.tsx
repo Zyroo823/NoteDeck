@@ -26,6 +26,8 @@ import { useAccountSettings } from "@/src/lib/useAccountSettings";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
 import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
+import { PublicDiscoveryView } from "./components/PublicDiscoveryView";
+import type { DiscoveryResult } from "./types/discovery";
 
 const GamesView = lazy(() => import("./components/GamesView"));
 const SprintStage = lazy(() => import("./components/sprint/SprintStage"));
@@ -64,7 +66,7 @@ function readCurrentUrlPath(): string {
 
 function isKnownPath(pathname: string): boolean {
   return ["/", "/login", "/signup", "/privacy", "/terms", "/cookies", "/library", "/practice-test", "/games", mockTestPath, "/profile", "/settings", "/help", "/notifications", "/admin", "/sets/new", "/study-groups"].includes(pathname) ||
-    /^\/(?:sets\/[^/]+(?:\/(?:edit|match|sprint))?|guides\/[^/]+|folders\/[^/]+|study-groups\/[^/]+)$/.test(pathname);
+    /^\/(?:sets\/[^/]+(?:\/(?:edit|match|sprint))?|guides\/[^/]+|folders\/[^/]+|study-groups\/[^/]+|discover\/(?:users|flashcards|practice|mock)\/[^/]+)$/.test(pathname);
 }
 
 export default function App() {
@@ -278,6 +280,8 @@ export default function App() {
   const currentUserId = user.id;
 
   function renderMainRoute() {
+    const discovery = pathname.match(/^\/discover\/(users|flashcards|practice|mock)\/([^/]+)$/);
+    if (discovery) return <PublicDiscoveryView key={pathname} kind={discovery[1] as DiscoveryResult["kind"]} id={discovery[2]} onNavigate={navigate} />;
     if (pathname === "/help") return <HelpView />;
 
     if (pathname === "/study-groups") {

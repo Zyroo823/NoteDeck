@@ -61,9 +61,10 @@ function QuizClock({ startedAt }: { startedAt: string }) {
 }
 
 export function AssessmentSession({ setId, title, active, mode, readyBank = false, mockConfig,
-  preferences = defaultAccountSettings, onAttemptSaved, practiceCardCount = 0 }: {
+  preferences = defaultAccountSettings, onAttemptSaved, onBankPrepared, practiceCardCount = 0 }: {
   setId: string; title: string; active: boolean; mode: AssessmentMode; readyBank?: boolean; onAttemptSaved: () => void;
   mockConfig?: { readyMockTypes?: MockTestType[]; pendingMockType?: MockTestType; identificationTermCount?: number };
+  onBankPrepared?: () => void;
   preferences?: Pick<AccountSettings, "quizTimer">;
   practiceCardCount?: number;
 }) {
@@ -183,6 +184,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       if (!response.ok || !body?.ready) throw new AttemptRequestError(response.status, body?.error ?? `Couldn't prepare the ${activity}. Try again.`);
       if (mock) setPreparedMockTypes(types => [...types, mockType]);
       else setPreparedPractice(true);
+      onBankPrepared?.();
       setShowSetup(true);
     } catch (error) {
       setGenerationError(error instanceof AttemptRequestError ? error.message : "Couldn't reach the test service. Try again.");
