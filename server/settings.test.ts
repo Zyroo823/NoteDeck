@@ -67,6 +67,70 @@ test("Settings routes protect profile updates, exports and permanent deletion", 
   const other = await signup("other");
   const settingsDefaults = defaultAccountSettings;
 
+  await t.test("profile photos validate bytes, persist the URL, and restrict image access", async (t) => {
+    const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+    process.env.SUPABASE_URL = "https://storage.example.test";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "fixture-key";
+    t.after(() => {
+      if (SUPABASE_URL === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = SUPABASE_URL;
+      if (SUPABASE_SERVICE_ROLE_KEY === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = SUPABASE_SERVICE_ROLE_KEY;
+    });
+    const files = new Map<string, Uint8Array>();
+    const fetch = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith(origin)) return fetch(input, init);
+      assert(url.startsWith("https://storage.example.test/storage/v1/object/"));
+      const name = url.split("/").at(-1)!;
+      if (init?.method === "POST") { files.set(name, init.body as Uint8Array); return Response.json({}); }
+      if (init?.method === "DELETE") {
+        for (const prefix of JSON.parse(String(init.body)).prefixes) files.delete(prefix);
+        return Response.json([]);
+      }
+      const bytes = files.get(name);
+      return bytes ? new Response(new Uint8Array(bytes)) : new Response(null, { status: 404 });
+    });
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2EYAAAAASUVORK5CYII=", "base64");
+    function upload(bytes: Uint8Array, cookie = owner.cookie) {
+      const body = new FormData();
+      body.append("photo", new Blob([new Uint8Array(bytes)], { type: "image/png" }), "photo.png");
+      return fetch(origin + "/api/profile/avatar", { method: "POST", headers: { Cookie: cookie, Origin: origin }, body });
+    }
+    assert.equal((await upload(png, "")).status, 401);
+    assert.equal((await upload(Buffer.from("<svg></svg>"))).status, 400);
+    assert.equal((await upload(Buffer.alloc(5 * 1024 * 1024 + 1))).status, 413);
+    const first = await upload(png);
+    assert.equal(first.status, 200);
+    const url = (await first.json()).user.avatarUrl as string;
+    assert.match(url, /^\/api\/profile\/avatar\//);
+    assert.match((await readDb()).users.find(user => user.id === owner.id)?.avatarUrl ?? "", /^https:\/\/storage\.example\.test\/storage\/v1\/object\/authenticated\//);
+    assert.equal((await (await request("/auth/me", owner.cookie)).json()).user.avatarUrl, url);
+    assert.equal((await fetch(origin + url)).status, 401);
+    assert.equal((await fetch(origin + url, { headers: { Cookie: other.cookie } })).status, 404);
+    const groupDb = await readDb();
+    groupDb.studyGroups = [{ id: "avatar-test-group", name: "Avatar test", ownerId: owner.id,
+      memberIds: [owner.id, other.id], inviteCode: "ABCDEF1234567890", createdAt: new Date().toISOString() }];
+    await writeDb(groupDb);
+    const shared = await fetch(origin + url, { headers: { Cookie: other.cookie } });
+    assert.equal(shared.status, 200);
+    const groupDetail = await (await request("/study-groups/avatar-test-group", other.cookie)).json();
+    assert.equal(groupDetail.group.members.find((member: { id: string }) => member.id === owner.id).avatarUrl, url);
+    const cleanDb = await readDb();
+    cleanDb.studyGroups = [];
+    await writeDb(cleanDb);
+    const image = await fetch(origin + url, { headers: { Cookie: owner.cookie } });
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+    const second = await upload(png);
+    assert.equal(second.status, 200);
+    const secondUrl = (await second.json()).user.avatarUrl;
+    assert.notEqual(secondUrl, url);
+    assert.equal(files.size, 1);
+    assert.equal((await request("/profile/avatar", owner.cookie, "DELETE")).status, 200);
+    assert.equal(files.size, 0);
+    assert.equal((await (await request("/auth/me", owner.cookie)).json()).user.avatarUrl, undefined);
+  });
+
   await t.test("generation rejects unknown language and difficulty before creating a job", async () => {
     for (const query of ["generationLanguage=unknown", "generationDifficulty=extreme", "generationDifficulty=easy&generationDifficulty=hard"]) {
       const response = await request(`/generate?${query}`, owner.cookie, "POST", { text: "Sufficient test notes for a generation request." });

@@ -176,7 +176,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         return <div key={message.id}>
           {showDay && <div className={`mb-5 flex items-center gap-3 ${muted}`}><span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />{day}<span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" /></div>}
           <div className={`flex items-start gap-2.5 ${own ? "flex-row-reverse" : ""}`}>
-            <ProfileAvatar name={message.senderName} avatarId={message.avatarId} frameId={message.frameId} className="size-9 text-sm" />
+            <ProfileAvatar name={message.senderName} avatarId={message.avatarId} frameId={message.frameId} avatarUrl={message.avatarUrl} className="size-9 text-sm" />
             <div className={`flex min-w-0 max-w-[83%] flex-col ${own ? "items-end" : "items-start"}`}>
               <div className={`mb-1 flex flex-wrap items-center gap-x-2 ${own ? "justify-end" : ""}`}>
                 <span className="wrap-anywhere text-xs font-semibold">{own ? "You" : message.senderName}</span>

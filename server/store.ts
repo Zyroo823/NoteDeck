@@ -26,6 +26,7 @@ export interface UserRecord {
   termsAcceptedAt?: string;
   termsVersion?: string;
   equippedCosmetics?: EquippedCosmetics;
+  avatarUrl?: string;
   settings?: Partial<AccountSettings>;
   createdAt: string;
 }
@@ -149,6 +150,8 @@ export const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
 let database: ReturnType<typeof postgres> | undefined;
 let storageFormat: 1 | 2 = 1;
+let avatarTableAvailable = false;
+const avatarSnapshots = new WeakMap<DatabaseState, Map<string, string>>();
 const snapshots = new WeakMap<DatabaseState, string>();
 const recordSnapshots = new WeakMap<DatabaseState, { revision: string; records: Map<string, string> }>();
 const localVideoCache = new Map<string, LearningVideoResults>();
@@ -179,6 +182,8 @@ export async function initializeStorage(): Promise<void> {
   `;
   if (storage?.storage_format !== 1 && storage?.storage_format !== 2) throw new Error("NoteDeck storage is not initialized.");
   storageFormat = storage.storage_format;
+  const [avatarTable] = await database<{ available: boolean }[]>`select to_regclass('notedeck_private.user_avatars') is not null as available`;
+  avatarTableAvailable = avatarTable.available;
   // Legacy storage remains usable during a rolling deployment. Restart after migration.
   if (storageFormat === 1) return;
   await clearExpiredVideoResults();
@@ -339,6 +344,7 @@ export async function readDb(): Promise<DatabaseState> {
     `;
     if (!row) throw new Error("NoteDeck storage is not initialized.");
     snapshots.set(row.state, row.revision);
+    await loadAvatarUrls(row.state);
     return row.state;
   }
   if (database) {
@@ -352,6 +358,7 @@ export async function readDb(): Promise<DatabaseState> {
       .map(({ collection, record_id, ordinal, payload }) => ({ collection, record_id, ordinal, payload }));
     const state = restoreRecords(rows[0].collections, records);
     recordSnapshots.set(state, { revision: rows[0].revision, records: recordSnapshot(records) });
+    await loadAvatarUrls(state);
     return state;
   }
   if (!fs.existsSync(DATA_DIR)) {
@@ -370,26 +377,62 @@ export async function readDb(): Promise<DatabaseState> {
   return state;
 }
 
+export function avatarStorageReady() {
+  return !database || avatarTableAvailable;
+}
+
+async function loadAvatarUrls(state: DatabaseState) {
+  if (!database || !avatarTableAvailable) return;
+  const rows = await database<{ user_id: string; avatar_url: string }[]>`select user_id, avatar_url from notedeck_private.user_avatars`;
+  const urls = new Map(rows.map(row => [row.user_id, row.avatar_url]));
+  for (const user of state.users) user.avatarUrl = urls.get(user.id);
+  avatarSnapshots.set(state, urls);
+}
+
+function withoutAvatarUrls(state: DatabaseState): DatabaseState {
+  if (!avatarTableAvailable) return state;
+  return { ...state, users: state.users.map(({ avatarUrl, ...user }) => user) };
+}
+
+async function saveAvatarUrls(tx: postgres.TransactionSql, state: DatabaseState, snapshot: DatabaseState) {
+  if (!avatarTableAvailable) return;
+  const before = avatarSnapshots.get(snapshot)!;
+  const after = new Map(state.users.flatMap(user => user.avatarUrl ? [[user.id, user.avatarUrl] as const] : []));
+  for (const id of before.keys()) if (!after.has(id)) {
+    await tx`delete from notedeck_private.user_avatars where user_id = ${id}`;
+  }
+  for (const [id, url] of after) if (before.get(id) !== url) {
+    await tx`insert into notedeck_private.user_avatars (user_id, avatar_url) values (${id}, ${url})
+      on conflict (user_id) do update set avatar_url = excluded.avatar_url`;
+  }
+  return after;
+}
+
 export async function writeDb(state: DatabaseState, snapshot = state): Promise<void> {
   if (database && storageFormat === 1) {
     const revision = snapshots.get(snapshot);
     if (revision === undefined) throw new Error("Write requires a current storage snapshot.");
-    const [row] = await database<{ revision: string }[]>`
+    const result = await database.begin(async tx => {
+      const [row] = await tx<{ revision: string }[]>`
       update notedeck_private.study_store
-      set state = ${database.json(state as unknown as postgres.JSONValue)}, revision = revision + 1
+      set state = ${tx.json(withoutAvatarUrls(state) as unknown as postgres.JSONValue)}, revision = revision + 1
       where id = 1 and revision = ${revision}::bigint returning revision::text
-    `;
-    if (!row) throw new StoreConflict("The account data changed. Try again.");
-    snapshots.set(state, row.revision);
+      `;
+      if (!row) throw new StoreConflict("The account data changed. Try again.");
+      const avatars = await saveAvatarUrls(tx, state, snapshot);
+      return { revision: row.revision, avatars };
+    });
+    snapshots.set(state, result.revision);
+    if (result.avatars) avatarSnapshots.set(state, result.avatars);
     return;
   }
   if (database) {
     const previous = recordSnapshots.get(snapshot);
     if (!previous) throw new Error("Write requires a current storage snapshot.");
-    const records = storageRecords(state, previous.records);
+    const records = storageRecords(withoutAvatarUrls(state), previous.records);
     const { upserts, deletes, next } = recordChanges(previous.records, records);
     const collections = Object.keys(state).filter(key => state[key as Collection] !== undefined);
-    const revision = await database.begin(async tx => {
+    const result = await database.begin(async tx => {
       const [row] = await tx<{ revision: string }[]>`
         update notedeck_private.study_store set revision = revision + 1, collections = ${collections}::text[]
         where id = 1 and storage_format = 2 and revision = ${previous.revision}::bigint returning revision::text
@@ -405,9 +448,11 @@ export async function writeDb(state: DatabaseState, snapshot = state): Promise<v
         as r(collection text, record_id text, ordinal integer, payload jsonb)
         on conflict (collection, record_id) do update set ordinal = excluded.ordinal, payload = excluded.payload
       `;
-      return row.revision;
+      const avatars = await saveAvatarUrls(tx, state, snapshot);
+      return { revision: row.revision, avatars };
     });
-    recordSnapshots.set(state, { revision, records: next });
+    recordSnapshots.set(state, { revision: result.revision, records: next });
+    if (result.avatars) avatarSnapshots.set(state, result.avatars);
     return;
   }
   const revision = snapshots.get(snapshot);

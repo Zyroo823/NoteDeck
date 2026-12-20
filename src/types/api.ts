@@ -3,15 +3,19 @@ import type { SprintEligibility } from "@/src/lib/sprint/eligibility";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
 import type { MockTestType } from "@/src/lib/quizFormat";
 
-export interface AuthUser {
+export interface AvatarAppearance {
+  avatarId?: string;
+  frameId?: string;
+  avatarUrl?: string;
+}
+
+export interface AuthUser extends AvatarAppearance {
   id: string;
   name: string;
   email: string;
   role?: "admin" | "user";
   hasPassword?: boolean;
   hasGoogle?: boolean;
-  avatarId?: string;
-  frameId?: string;
 }
 
 export interface LearningVideo {
@@ -86,15 +90,13 @@ export interface StudyGroupSummary {
 
 export interface StudyGroupDetail extends StudyGroupSummary {
   inviteCode?: string;
-  members: { id: string; name: string; isOwner: boolean }[];
+  members: ({ id: string; name: string; isOwner: boolean } & AvatarAppearance)[];
 }
 
-export interface GroupMessage {
+export interface GroupMessage extends AvatarAppearance {
   id: string;
   senderId: string;
   senderName: string;
-  avatarId?: string;
-  frameId?: string;
   text: string;
   createdAt: string;
   reported: boolean;

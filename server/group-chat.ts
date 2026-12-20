@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { cleanPlainText } from "../src/lib/studyLogic";
 import { resolveEquipped } from "../src/lib/cosmeticCatalog";
+import { avatarImageUrl } from "./avatar-storage";
 import type { GroupMessagePage, GroupMessageReport } from "../src/types/api";
 import type { DatabaseState, StudyGroupRecord } from "./store";
 import { AssessmentError } from "./assessments";
@@ -30,7 +31,7 @@ export function groupMessages(db: DatabaseState, group: StudyGroupRecord, viewer
     const sender = users.get(message.senderId);
     const equipped = resolveEquipped(sender?.equippedCosmetics);
     return { id: message.id, senderId: message.senderId, senderName: sender?.name ?? "Former member",
-      avatarId: equipped.avatar, frameId: equipped.frame, text: message.text, createdAt: message.createdAt,
+      avatarId: equipped.avatar, frameId: equipped.frame, avatarUrl: avatarImageUrl(sender?.avatarUrl), text: message.text, createdAt: message.createdAt,
       reported: message.reportedBy?.includes(viewerId) ?? false };
   });
   return { messages, olderCursor: start > 0 ? history[start].id : null };

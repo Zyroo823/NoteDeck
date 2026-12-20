@@ -1,5 +1,6 @@
 import type { MockTestType } from "../lib/quizFormat";
 import type { AssessmentAnswer, AssessmentQuestion } from "./assessment";
+import type { AvatarAppearance } from "./api";
 
 export const GROUP_MOCK_BONUSES = [30, 20, 10] as const;
 export const GROUP_MOCK_MIN_PLAYERS = 2;
@@ -30,5 +31,5 @@ export interface GroupMockView {
   joined: boolean;
   submitted: boolean;
   questions?: AssessmentQuestion[];
-  leaderboard?: (GroupMockRank & { name: string })[];
+  leaderboard?: (GroupMockRank & { name: string } & AvatarAppearance)[];
 }

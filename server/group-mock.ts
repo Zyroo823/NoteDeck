@@ -6,6 +6,8 @@ import { AssessmentError, checkedAssessmentAnswers, issueGeneratedTest, publicAs
 import { assessmentSource, identificationTermCount, type MockTest } from "./generated-test";
 import type { DatabaseState, StudyGroupRecord } from "./store";
 import { creditStudyReward } from "./wallet";
+import { resolveEquipped } from "../src/lib/cosmeticCatalog";
+import { avatarImageUrl } from "./avatar-storage";
 
 interface Entrant {
   userId: string;
@@ -89,7 +91,7 @@ export function groupMockView(db: DatabaseState, group: StudyGroupRecord, userId
   const status = round.leaderboard ? "closed" : round.startedAt === undefined ? "lobby" : "running";
   const entrants = status === "lobby" ? round.entrants.filter(entry => group.memberIds.includes(entry.userId)) : round.entrants;
   const entrant = entrants.find(entry => entry.userId === userId);
-  const names = round.leaderboard ? new Map(db.users.map(user => [user.id, user.name])) : undefined;
+  const users = round.leaderboard ? new Map(db.users.map(user => [user.id, user])) : undefined;
   return {
     id: round.id, setTitle: round.setTitle, mockTestType: round.mockTestType, minutes: round.minutes, status,
     remainingMs: status === "running" ? Math.max(0, round.startedAt! + round.minutes * 60_000 - now) : 0,
@@ -97,7 +99,12 @@ export function groupMockView(db: DatabaseState, group: StudyGroupRecord, userId
     joined: Boolean(entrant), submitted: Boolean(entrant?.submission),
     ...(includeQuestions && status === "running" && entrant && !entrant.submission
       ? { questions: publicAssessmentQuestions(round.questions) } : {}),
-    ...(round.leaderboard ? { leaderboard: round.leaderboard.map(row => ({ ...row, name: names?.get(row.userId) ?? "Former member" })) } : {}),
+    ...(round.leaderboard ? { leaderboard: round.leaderboard.map(row => {
+      const user = users?.get(row.userId);
+      const equipped = resolveEquipped(user?.equippedCosmetics);
+      return { ...row, name: user?.name ?? "Former member", avatarId: equipped.avatar, frameId: equipped.frame,
+        avatarUrl: group.memberIds.includes(row.userId) ? avatarImageUrl(user?.avatarUrl) : undefined };
+    }) } : {}),
   };
 }
 

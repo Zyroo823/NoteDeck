@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, Copy, KeyRound, LayoutGrid, Message
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { GroupMockPanel } from "@/src/components/GroupMockPanel";
 import { GroupChatPanel } from "@/src/components/GroupChatPanel";
+import { ProfileAvatar } from "./ProfileAvatar";
 import type { StudyGroupDetail, StudyGroupSummary } from "@/src/types/api";
 
 const groupsApi = "/api/study-groups";
@@ -281,7 +282,7 @@ export function StudyGroupView({ groupId, userId, onBack }: { groupId: string; u
             <ul className="divide-y divide-slate-200 dark:divide-slate-800">
               {group.members.map((member) => (
                 <li key={member.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0 break-words">{member.name}</span>
+                  <div className="flex min-w-0 items-center gap-2.5"><ProfileAvatar {...member} className="size-9 text-sm" /><span className="min-w-0 break-words">{member.name}</span></div>
                   <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">{member.isOwner ? "Owner" : "Member"}</span>
                 </li>
               ))}

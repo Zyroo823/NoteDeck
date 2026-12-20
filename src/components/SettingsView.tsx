@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { accountSettingsSchema, generationLanguageLabels, settingsProfileUpdateSchema, setPasswordSchema, type AccountSettings } from "@/src/lib/schemas";
 import type { AuthUser } from "@/src/types/api";
+import { ProfilePhotoEditor } from "./ProfilePhotoEditor";
 
 type SettingsError = string | { code: string; message: string };
 
@@ -357,6 +358,7 @@ export function SettingsView({
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">
         <h2 className="text-base font-bold">Profile</h2>
+        <div className="mt-4"><ProfilePhotoEditor user={user} onUserUpdated={onUserUpdated} disabled={saving} /></div>
 
         {errorMessage ? (
           <div

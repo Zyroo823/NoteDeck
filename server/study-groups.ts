@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import type { StudyGroupDetail, StudyGroupSummary } from "../src/types/api";
 import type { DatabaseState, StudyGroupRecord } from "./store";
+import { resolveEquipped } from "../src/lib/cosmeticCatalog";
+import { avatarImageUrl } from "./avatar-storage";
 
 export const MAX_GROUPS_PER_MEMBER = 25;
 export const MAX_STUDY_GROUP_MEMBERS = 50;
@@ -16,7 +18,10 @@ export function summarizeStudyGroup(group: StudyGroupRecord, userId: string): St
 export function studyGroupDetail(db: DatabaseState, group: StudyGroupRecord, userId: string): StudyGroupDetail | null {
   if (!group.memberIds.includes(userId)) return null;
   const memberIds = new Set(group.memberIds);
-  const members = db.users.filter(({ id }) => memberIds.has(id)).map(({ id, name }) => ({ id, name, isOwner: id === group.ownerId }));
+  const members = db.users.filter(({ id }) => memberIds.has(id)).map(({ id, name, equippedCosmetics, avatarUrl }) => {
+    const equipped = resolveEquipped(equippedCosmetics);
+    return { id, name, isOwner: id === group.ownerId, avatarId: equipped.avatar, frameId: equipped.frame, avatarUrl: avatarImageUrl(avatarUrl) };
+  });
   const summary = summarizeStudyGroup(group, userId);
   return { ...summary, members, ...(summary.isOwner ? { inviteCode: group.inviteCode } : {}) };
 }

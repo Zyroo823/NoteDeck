@@ -25,7 +25,8 @@ test("only group members see the roster, and only the owner sees the code", () =
   const detail = studyGroupDetail(db, group, "friend");
   assert(detail);
   assert(!("inviteCode" in detail));
-  assert.deepEqual(detail.members, [{ id: "owner", name: "owner", isOwner: true }, { id: "friend", name: "friend", isOwner: false }]);
+  assert.deepEqual(detail.members.map(({ id, name, isOwner, avatarId }) => ({ id, name, isOwner, avatarId })),
+    [{ id: "owner", name: "owner", isOwner: true, avatarId: "ink" }, { id: "friend", name: "friend", isOwner: false, avatarId: "ink" }]);
 });
 
 test("invite codes accept the formatted copy and new codes differ from existing ones", () => {

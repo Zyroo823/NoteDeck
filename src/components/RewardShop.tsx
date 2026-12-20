@@ -57,7 +57,7 @@ export function RewardShop({ profile, pending, notice, error, onPreview, onBrows
           <button type="button" className="shop-card" disabled={pending}
             aria-label={`Try on ${item.name}, ${item.collection} ${kind}, ${price}, ${state.toLowerCase()}${missing && !item.owned ? ", " + missing + " more points needed" : ""}`}
             onClick={event => onPreview(item, event.currentTarget)}>
-            <ProfileArtwork name={name} equipped={{ ...equipped, [kind]: item.id }} compact />
+            <ProfileArtwork name={name} equipped={{ ...equipped, [kind]: item.id }} avatarUrl={kind === "avatar" ? undefined : profile.avatarUrl} compact />
             <span className="shop-tile-copy">
               <span className="shop-muted text-xs">{item.collection}</span>
               <strong>{item.name}</strong>

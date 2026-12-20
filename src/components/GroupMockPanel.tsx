@@ -3,6 +3,7 @@ import { assessmentStyles, FocusedMockTestView } from "./AssessmentViews";
 import { MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, type MockTestType } from "@/src/lib/quizFormat";
 import { GROUP_MOCK_BONUSES, GROUP_MOCK_MAX_MINUTES, GROUP_MOCK_MIN_PLAYERS, type GroupMockAction, type GroupMockView } from "@/src/types/groupMock";
 import type { LibrarySetSummary } from "@/src/types/api";
+import { ProfileAvatar } from "./ProfileAvatar";
 
 const { panel, muted, primary } = assessmentStyles;
 const secondary = "min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800";
@@ -250,7 +251,7 @@ export function GroupMockPanel({ url, isOwner }: { url: string; isOwner: boolean
                 <th scope="col" className="p-2">Time</th><th scope="col" className="p-2">Bonus</th>
               </tr></thead>
               <tbody>{round.leaderboard.map(entry => <tr key={entry.userId} className="border-t border-slate-200 dark:border-slate-800">
-                <td className="p-2">{entry.rank}</td><th scope="row" className="p-2 font-medium">{entry.name}</th>
+                <td className="p-2">{entry.rank}</td><th scope="row" className="p-2 font-medium"><div className="flex items-center gap-2"><ProfileAvatar {...entry} className="size-8 text-xs" /><span>{entry.name}</span></div></th>
                 <td className="whitespace-nowrap p-2">{entry.score} / {MOCK_QUESTIONS}</td><td className="p-2">{resultTime(entry.elapsedMs)}</td>
                 <td className="whitespace-nowrap p-2">+{entry.bonus} pts</td>
               </tr>)}</tbody>

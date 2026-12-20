@@ -4,9 +4,10 @@ import { cosmeticFor } from "../lib/cosmeticCatalog";
 import type { EquippedCosmetics } from "../types/wallet";
 import { ProfileAvatar } from "./ProfileAvatar";
 
-export function ProfileArtwork({ name, equipped, compact = false }: {
+export function ProfileArtwork({ name, equipped, avatarUrl, compact = false }: {
   name: string;
   equipped: EquippedCosmetics;
+  avatarUrl?: string;
   compact?: boolean;
 }) {
   const dots = useId();
@@ -21,7 +22,7 @@ export function ProfileArtwork({ name, equipped, compact = false }: {
         <rect width="100%" height="100%" fill={`url(#${dots})`} />
       </svg>}
     </div>
-    <ProfileAvatar name={name} avatarId={equipped.avatar} frameId={equipped.frame}
+    <ProfileAvatar name={name} avatarId={equipped.avatar} frameId={equipped.frame} avatarUrl={avatarUrl}
       className="profile-portrait text-[1.6em]" />
   </div>;
 }

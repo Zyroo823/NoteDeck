@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { ProfileArtwork } from "./ProfileArtwork";
 import { RewardShop } from "./RewardShop";
+import { ProfilePhotoEditor } from "./ProfilePhotoEditor";
+import type { AuthUser } from "../types/api";
 import type { Cosmetic, EquippedCosmetics, PointTransaction, StudyProfile } from "@/src/types/wallet";
 
 const panel = "rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#141926]";
@@ -17,7 +19,9 @@ function transactionLabel(entry: PointTransaction) {
   return entry.kind === "mock_test_reward" ? "Mock Test reward" : "Test reward";
 }
 
-export function StudyProfileView({ onAppearanceChange }: { onAppearanceChange: (equipped: EquippedCosmetics) => void }) {
+export function StudyProfileView({ user, onUserUpdated, onAppearanceChange }: {
+  user: AuthUser; onUserUpdated: (user: AuthUser) => void; onAppearanceChange: (equipped: EquippedCosmetics) => void;
+}) {
   const [profile, setProfile] = useState<StudyProfile>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -100,7 +104,7 @@ export function StudyProfileView({ onAppearanceChange }: { onAppearanceChange: (
   }
   return <div className="mx-auto max-w-4xl space-y-6">
     <section className={`scroll-mt-20 overflow-hidden ${panel}`} aria-labelledby="profile-name">
-      <ProfileArtwork name={name} equipped={appearance} />
+      <ProfileArtwork name={name} equipped={appearance} avatarUrl={preview?.kind === "avatar" ? undefined : user.avatarUrl} />
       <div className="flex flex-wrap items-end justify-between gap-4 px-6 pt-2 pb-5">
         <div className="min-w-0">
           <h1 id="profile-name" className="wrap-anywhere text-2xl font-bold">{name}</h1>
@@ -109,6 +113,12 @@ export function StudyProfileView({ onAppearanceChange }: { onAppearanceChange: (
         <dl><dt className={`text-sm ${muted}`}>Lifetime Study Points</dt>
           <dd className="font-mono-nums text-xl font-bold">{number.format(wallet.lifetimePoints)}</dd></dl>
       </div>
+      {!preview && <div className="border-t border-slate-200 px-4 py-5 sm:px-6 dark:border-slate-800">
+        <ProfilePhotoEditor user={user} disabled={pending} onUserUpdated={updated => {
+          onUserUpdated(updated);
+          setProfile(current => current && { ...current, avatarUrl: updated.avatarUrl });
+        }} />
+      </div>}
       {preview && <div className="shop-fitting" onKeyDown={event => {
         if (event.key === "Escape" && !pending && !confirmItem) closePreview();
       }}>

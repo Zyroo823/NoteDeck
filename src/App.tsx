@@ -385,7 +385,7 @@ export default function App() {
       return <StudyGuideView guideId={guideMatch[1]} onNavigate={navigate} />;
     }
 
-    if (pathname === "/profile") return <StudyProfileView key={userId}
+    if (pathname === "/profile") return <StudyProfileView key={userId} user={user!} onUserUpdated={updated => setUser(current => current?.id === updated.id ? { ...current, avatarUrl: updated.avatarUrl } : current)}
       onAppearanceChange={({ avatar: avatarId, frame: frameId }) => setUser(current => current && current.id === userId ? { ...current, avatarId, frameId } : current)} />;
 
     if (pathname === "/settings") {
@@ -399,7 +399,7 @@ export default function App() {
           themeSaveStatus={accountSettings.state.status}
           themeSaveError={accountSettings.state.error}
           onRetryTheme={accountSettings.reload}
-          onUserUpdated={(updated) => setUser(updated)}
+          onUserUpdated={(updated) => setUser(current => current?.id === updated.id ? updated : current)}
           onAccountDeleted={() => {
             setUser(null);
             setFolderList(null);

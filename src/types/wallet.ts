@@ -24,6 +24,7 @@ export type PointTransaction = PointEntry & (
 
 export interface StudyProfile {
   name: string;
+  avatarUrl?: string;
   wallet: {
     availablePoints: number;
     lifetimePoints: number;

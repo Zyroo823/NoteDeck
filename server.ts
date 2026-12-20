@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cookieParser from "cookie-parser";
 import multer from "multer";
+import { avatarBucketConfigured, avatarFileSchema, avatarImageUrl, avatarObjectName, cleanupAvatar, downloadAvatar, MAX_AVATAR_BYTES, uploadAvatar } from "./server/avatar-storage";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -47,6 +48,7 @@ import {
 import { cleanPlainText, validateUploadFiles } from "./src/lib/studyLogic";
 import {
   initializeStorage,
+  avatarStorageReady,
   SESSION_DURATION_MS,
   StoreConflict,
   type DatabaseState,
@@ -166,7 +168,7 @@ function publicUser(user: UserRecord) {
   return {
     id: user.id, name: user.name, email: user.email, role: user.role ?? "user",
     hasPassword: Boolean(user.passwordHash), hasGoogle: Boolean(user.googleSubject),
-    avatarId: equipped.avatar, frameId: equipped.frame,
+    avatarId: equipped.avatar, frameId: equipped.frame, avatarUrl: avatarImageUrl(user.avatarUrl),
   };
 }
 function publicStudySet(record: StudySetRecord) {
@@ -365,6 +367,71 @@ export function createApiApp() {
     res.json({ user: publicUser(user) });
   }));
 
+  const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_AVATAR_BYTES, files: 1, fields: 0, parts: 2 } }).single("photo");
+  const avatarLimit = rateLimit("profile-avatar", 8, "Too many photo changes. Try again in a minute.", (req: AuthedRequest) => req.userId!);
+
+  async function changeAvatar(req: AuthedRequest, res: Response, url?: string) {
+    let committed = false;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        const db = await readDb();
+        if (verifySessionToken(req.cookies?.[COOKIE_NAME], db) !== req.userId) {
+          res.status(401).json({ error: "Session expired. Please log in again." });
+          return;
+        }
+        const user = db.users.find(record => record.id === req.userId)!;
+        const previous = user.avatarUrl;
+        user.avatarUrl = url;
+        try {
+          await writeDb(db);
+        } catch (error) {
+          if (!(error instanceof StoreConflict) || attempt === 2) throw error;
+          continue;
+        }
+        committed = true;
+        await cleanupAvatar(previous);
+        res.set("Cache-Control", "no-store").json({ user: publicUser(user) });
+        return;
+      }
+    } finally {
+      if (!committed && url) {
+        // A lost database response can occur after commit; verify before deleting the new object.
+        const latest = await readDb().catch(() => undefined);
+        if (latest && !latest.users.some(user => user.avatarUrl === url)) await cleanupAvatar(url);
+      }
+    }
+  }
+
+  app.post("/api/profile/avatar", requireAuth, avatarLimit, (req, res, next) => {
+    avatarUpload(req, res, error => {
+      if (!error) return next();
+      res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ error: "Upload one JPG, PNG, or WebP image up to 5 MB." });
+    });
+  }, route(async (req: AuthedRequest, res) => {
+    const file = avatarFileSchema.safeParse(req.file);
+    if (!file.success) return res.status(400).json({ error: "Choose a valid JPG, PNG, or WebP image up to 5 MB." });
+    if (!avatarStorageReady() || !avatarBucketConfigured()) return res.status(503).json({ error: "Profile photo storage is unavailable." });
+    const url = await uploadAvatar(file.data);
+    await changeAvatar(req, res, url);
+  }));
+
+  app.delete("/api/profile/avatar", requireAuth, avatarLimit, route(async (req: AuthedRequest, res) => {
+    await changeAvatar(req, res);
+  }));
+
+  app.get("/api/profile/avatar/:name", requireAuth, route(async (req: AuthedRequest, res) => {
+    const db = req.db!;
+    const owner = db.users.find(user => avatarObjectName(user.avatarUrl) === req.params.name);
+    if (!owner || (owner.id !== req.userId && !(db.studyGroups ?? []).some(group =>
+      group.memberIds.includes(req.userId!) && group.memberIds.includes(owner.id)))) {
+      return res.status(404).end();
+    }
+    const response = await downloadAvatar(req.params.name);
+    if (!response.ok) return res.status(404).end();
+    const type = req.params.name.endsWith(".jpg") ? "image/jpeg" : req.params.name.endsWith(".png") ? "image/png" : "image/webp";
+    res.set("Content-Type", type).set("Cache-Control", "private, no-store").send(Buffer.from(await response.arrayBuffer()));
+  }));
+
   app.get("/api/profile", requireAuth, route(async (req: AuthedRequest, res) => {
     const db = await settleMemberGroupMocks(req);
     const user = db.users.find(record => record.id === req.userId)!;
@@ -516,6 +583,7 @@ export function createApiApp() {
         id: user.id,
         name: user.name,
         email: user.email,
+        avatarUrl: avatarImageUrl(user.avatarUrl),
         termsVersion: user.termsVersion,
         termsAcceptedAt: user.termsAcceptedAt,
         createdAt: user.createdAt,
@@ -606,6 +674,7 @@ export function createApiApp() {
     db.adminAudit = (db.adminAudit ?? []).filter((record) => record.actorId !== user.id && record.targetId !== user.id);
     // The revision-checked write commits the last-admin decision and the entire deletion together.
     await writeDb(db);
+    await cleanupAvatar(user.avatarUrl);
     clearGenerationCache(user.id);
     logSettingsEvent("account_deleted", user.id);
     res.clearCookie(PASSWORD_PROOF_COOKIE, { path: "/api/account" });

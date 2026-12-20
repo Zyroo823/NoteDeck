@@ -4,6 +4,7 @@ import type { Cosmetic, PointTransaction, StudyProfile } from "../src/types/wall
 import type { DatabaseState, QuizAttemptRecord, UserRecord } from "./store";
 import { assessmentPointRewards, legacyMockPointRewards, DAILY_STUDY_POINT_LIMIT, POINTS_PER_MATCH_PAIR } from "../src/lib/studyPointPolicy";
 import { MOCK_QUESTIONS } from "../src/lib/quizFormat";
+import { avatarImageUrl } from "./avatar-storage";
 
 export type PointTransactionRecord = PointTransaction & { userId: string };
 
@@ -78,7 +79,7 @@ function ownsCosmetic(wallet: StudyProfile["wallet"], item: Cosmetic) {
 export function studyProfile(db: DatabaseState, user: UserRecord): StudyProfile {
   const wallet = readWallet(db, user.id);
   return {
-    name: user.name, wallet,
+    name: user.name, wallet, avatarUrl: avatarImageUrl(user.avatarUrl),
     cosmetics: cosmeticCatalog.map(item => ({ ...item, owned: ownsCosmetic(wallet, item) })),
     equipped: resolveEquipped(user.equippedCosmetics),
   };

@@ -218,7 +218,7 @@ export function AppShell({
               aria-expanded={profileOpen}
               className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-slate-200 text-sm font-bold text-slate-800 transition hover:border-[#5B6CFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:border-slate-700 dark:bg-[#1C2336] dark:text-slate-100"
             >
-              <ProfileAvatar name={user.name} avatarId={user.avatarId} frameId={user.frameId} className="size-full text-sm" />
+              <ProfileAvatar name={user.name} avatarId={user.avatarId} frameId={user.frameId} avatarUrl={user.avatarUrl} className="size-full text-sm" />
               {unreadNotifications > 0 && <span aria-hidden="true" className="absolute right-0 top-0 size-2.5 rounded-full border border-white bg-indigo-600 dark:border-[#1C2336] dark:bg-indigo-300" />}
             </button>
 
@@ -229,7 +229,7 @@ export function AppShell({
                 className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-10rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-[#141926]"
               >
                 <div className="flex items-center gap-3 border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
-                  <ProfileAvatar name={user.name} avatarId={user.avatarId} frameId={user.frameId} className="size-9 text-sm" />
+                  <ProfileAvatar name={user.name} avatarId={user.avatarId} frameId={user.frameId} avatarUrl={user.avatarUrl} className="size-9 text-sm" />
                   <div className="min-w-0">
                     <p className="wrap-anywhere text-sm font-semibold">{user.name}</p>
                     <p className="wrap-anywhere text-xs text-slate-600 dark:text-slate-400">{user.email}</p>
