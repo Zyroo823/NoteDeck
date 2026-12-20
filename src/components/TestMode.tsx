@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { assessmentStyles, FocusedMockTestView, ScrollableTestView } from "./AssessmentViews";
 import { MatchBoard } from "./MatchBoard";
-import { MockTestOptions } from "./MockTestOptions";
+import { MockTestOptions, MockTestSoundControl } from "./MockTestOptions";
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import type { AssessmentMode, AssessmentQuestion, AttemptView } from "@/src/types/assessment";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
@@ -414,7 +414,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       </label>
       {active && showTimer && <QuizClock key={attempt.id} startedAt={attempt.startedAt} />}
     </div>
-    {mock && <div className={`${panel} mb-4`}><MockTestOptions feedback={showFeedback} onFeedbackChange={changeFeedback} player={player} active /></div>}
+    {mock && active && <MockTestSoundControl player={player} />}
     {mock ? <FocusedMockTestView {...viewProps} key={attempt.id} feedback={{ enabled: showFeedback, lockedAnswers: attempt.lockedAnswers, onCheck: checkMockAnswer }} /> : <ScrollableTestView {...viewProps} title={title} missing={missing} />}
   </>;
 }

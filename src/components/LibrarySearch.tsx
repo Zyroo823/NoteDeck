@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, ChevronRight, Search, X } from "lucide-react";
 import type { AuthUser, LibraryGuideSummary, LibrarySetSummary } from "../types/api";
-import { materialLabels, type DiscoveryResult, type PublicProfile } from "../types/discovery";
+import { materialLabels, type DiscoveryResult, type LikeState, type MaterialKind, type PublicProfile } from "../types/discovery";
 import { publicText } from "../lib/publicText";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { assessmentPath } from "../lib/assessmentRoutes";
+import { LikeButton } from "./LikeButton";
 
 const filters = [
   ["all", "All"], ["library", "Your library"], ["users", "Users"], ["flashcards", "Flashcards"],
@@ -12,7 +13,7 @@ const filters = [
 ] as const;
 type Filter = typeof filters[number][0];
 type Kind = DiscoveryResult["kind"] | "guides";
-type Row = { key: string; title: string; kind: Kind; owner: PublicProfile; detail: string; path: string };
+type Row = { key: string; title: string; kind: Kind; owner: PublicProfile; detail: string; path: string; like?: { id: string; kind: MaterialKind; state: LikeState } };
 const countLabel = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
 const labelFor = (kind: Kind) => kind === "users" ? "Users" : kind === "guides" ? "Study guides" : materialLabels[kind];
 export const publicPath = (kind: DiscoveryResult["kind"], id: string) => `/discover/${kind}/${encodeURIComponent(id)}`;
@@ -23,6 +24,7 @@ function publicRow(result: DiscoveryResult): Row {
     detail: result.kind === "users" ? countLabel(result.itemCount, "public set") :
       `${result.owner.name} · ${countLabel(result.itemCount, result.kind === "flashcards" ? "card" : "question")}`,
     path: publicPath(result.kind, result.id),
+    like: result.kind === "users" ? undefined : { id: result.id, kind: result.kind, state: result },
   };
 }
 
@@ -59,11 +61,13 @@ export function LibrarySearch({ initialQuery, onNavigate, user, onClose }: {
       const items = [
         ...sets.flatMap(set => [
           { key: `own:sets:${set.id}`, title: set.title, kind: "flashcards" as const, owner, updatedAt: set.updatedAt,
-            detail: countLabel(set.cardCount, "card"), path: assessmentPath(set.id) },
+            detail: countLabel(set.cardCount, "card"), path: assessmentPath(set.id),
+            like: set.publicLikes?.flashcards ? { id: set.id, kind: "flashcards" as const, state: set.publicLikes.flashcards } : undefined },
           ...(["practice", "mock"] as const).flatMap(kind => {
             const count = kind === "practice" ? set.practiceQuestionCount : set.mockQuestionCount;
             return count ? [{ key: `own:${kind}:${set.id}`, title: set.title, kind, owner, updatedAt: set.updatedAt,
-              detail: countLabel(count, "question"), path: assessmentPath(set.id, kind === "practice" ? "test" : "mock") }] : [];
+              detail: countLabel(count, "question"), path: assessmentPath(set.id, kind === "practice" ? "test" : "mock"),
+              like: set.publicLikes?.[kind] ? { id: set.id, kind, state: set.publicLikes[kind] } : undefined }] : [];
           }),
         ]),
         ...guides.map(guide => ({ key: `own:guides:${guide.id}`, title: guide.title, kind: "guides" as const, owner, updatedAt: guide.updatedAt,
@@ -175,14 +179,17 @@ export function LibrarySearch({ initialQuery, onNavigate, user, onClose }: {
             <h3 className="px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400">{group.label}</h3>
             {group.rows.map(row => {
               const index = rows.indexOf(row);
-              return <button id={`${listId}-${index}`} key={row.key} type="button" role="option" aria-selected={index === active}
+              return <div key={row.key} className="flex items-center gap-1 pr-2 rounded-lg">
+                <button id={`${listId}-${index}`} type="button" role="option" aria-selected={index === active}
                 onClick={() => navigate(row.path)} onMouseMove={() => setActive(index)}
-                className={`flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-[#1C2336] ${index === active ? "bg-indigo-50 dark:bg-indigo-400/15" : ""}`}>
+                className={`flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-[#1C2336] ${index === active ? "bg-indigo-50 dark:bg-indigo-400/15" : ""}`}>
                 <ProfileAvatar {...row.owner} name={publicText(row.owner.name)} className="size-8 text-xs" />
                 <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{publicText(row.title)}</span>
                   <span className="block truncate text-xs text-slate-600 dark:text-slate-400">{publicText(row.detail)}{row.key.startsWith("own:") ? ` · ${labelFor(row.kind)}` : ""}</span></span>
                 <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
-              </button>;
+                </button>
+                {row.like && <LikeButton {...row.like} />}
+              </div>;
             })}
           </section>)}
         </div>

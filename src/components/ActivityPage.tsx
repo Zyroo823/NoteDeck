@@ -51,8 +51,8 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
   return <div className="mx-auto max-w-3xl space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h1 className="min-w-0 wrap-anywhere text-2xl font-bold">{set?.title ?? "Mock Test"}</h1>
-      {set && <PublishControl setId={setId} kind="mock" initial={set.publications?.mock} ready={Boolean(set.readyMockTypes?.length || set.mockQuizReady)}
-        onSaved={publication => setSet(previous => previous && ({ ...previous, publications: { ...previous.publications, mock: publication } }))} />}
+      {set && <PublishControl setId={setId} kind="mock" initial={set.publications?.mock} initialLikes={set.publicLikes?.mock} ready={Boolean(set.readyMockTypes?.length || set.mockQuizReady)}
+        onSaved={(publication, likes) => setSet(previous => previous && ({ ...previous, publications: { ...previous.publications, mock: publication }, publicLikes: { ...previous.publicLikes, mock: likes } }))} />}
       <button type="button" onClick={() => onNavigate(mockTestPath)}
         className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-[#1C2336]">
         Choose another set

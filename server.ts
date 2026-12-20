@@ -49,6 +49,8 @@ import { cleanPlainText, validateUploadFiles } from "./src/lib/studyLogic";
 import {
   initializeStorage,
   discoveryCandidates,
+  leaderboardCandidates,
+  likesStorageReady,
   avatarStorageReady,
   SESSION_DURATION_MS,
   StoreConflict,
@@ -83,7 +85,7 @@ import { TERMS_VERSION } from "./src/lib/legal";
 import { equipCosmetic, purchaseCosmetic, studyProfile, WalletError } from "./server/wallet";
 import { findLearningVideos, youtubeAvailable } from "./server/youtube";
 import { z } from "zod";
-import { discoveryQuery, kindSchema, materialCount, profileFields, profileMaterials, publicationInput, publicMaterialDetail, searchDiscovery } from "./server/discovery";
+import { changeLike, discoveryQuery, getLeaderboard, kindSchema, leaderboardCutoff, leaderboardQuery, likeIndex, likeInput, materialCount, ownerLikeStates, profileFields, profileMaterials, publicationInput, publicMaterialDetail, searchDiscovery } from "./server/discovery";
 
 const COOKIE_NAME = SESSION_COOKIE;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -807,6 +809,7 @@ export function createApiApp() {
   app.get("/api/library", requireAuth, (req: AuthedRequest, res) => {
     const { data: db } = openStudyData(req.userId!, req.db!);
     const userId = req.userId!;
+    const likes = likeIndex(req.db!, userId);
     const q = cleanPlainText(typeof req.query.q === "string" ? req.query.q : "").toLowerCase();
 
     const sets = db.studySets
@@ -825,6 +828,7 @@ export function createApiApp() {
           canStartTest: practiceCards(cards).length > 0,
           practiceQuestionCount: materialCount(req.db!, set, "practice"),
           mockQuestionCount: materialCount(req.db!, set, "mock"),
+          publicLikes: ownerLikeStates(req.db!, set, likes),
           canMockTest: Boolean(set.mockTest?.length || set.mockTestVariants?.identification || set.mockTestVariants?.situational || set.studySource?.text.trim() ||
             cards.some(card => card.term.trim() && card.definition.trim())),
           createdAt: set.createdAt,
@@ -1218,10 +1222,38 @@ export function createApiApp() {
       ? (previous?.is_public ? previous.published_at : new Date().toISOString()) : null };
     set.publications = { ...set.publications, [kind.data]: publication };
     await save();
-    return res.set("Cache-Control", "private, no-store").json({ publication });
+    return res.set("Cache-Control", "private, no-store").json({ publication, likes: ownerLikeStates(req.db!, set)[kind.data] });
   }));
 
   const discoveryLimit = rateLimit("discovery", 120, "Too many searches. Try again in a minute.", (req: AuthedRequest) => req.userId!);
+  app.patch("/api/discovery/materials/:kind/:id/like", requireAuth,
+    rateLimit("public-likes", 30, "Too many like changes. Try again in a minute.", (req: AuthedRequest) => req.userId!),
+    route(async (req: AuthedRequest, res) => {
+      const kind = kindSchema.safeParse(req.params.kind);
+      const input = likeInput.safeParse(req.body);
+      if (!kind.success || !input.success) return res.status(400).json({ error: "Choose a valid material and like state." });
+      if (!likesStorageReady()) return res.status(503).json({ error: "Likes are temporarily unavailable." });
+      let db = req.db!;
+      for (let pass = 0; ; pass++) {
+        const result = changeLike(db, req.userId!, req.params.id, kind.data, input.data.liked);
+        if (result.status !== 200) return res.status(result.status).json({ error: result.status === 403 ? "You cannot like your own material." : "Published material is unavailable." });
+        try {
+          if (result.changed) await writeDb(db);
+          return res.set("Cache-Control", "private, no-store").json(result.state);
+        } catch (error) {
+          if (!(error instanceof StoreConflict) || pass >= 2) throw error;
+          db = await readDb();
+          if (verifySessionToken(req.cookies?.[COOKIE_NAME], db) !== req.userId) return res.status(401).json({ error: "Please log in again." });
+        }
+      }
+    }));
+  app.get("/api/discovery/leaderboard", requireAuth, discoveryLimit, route(async (req: AuthedRequest, res) => {
+    const parsed = leaderboardQuery.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: "Choose a valid leaderboard filter." });
+    const cutoff = leaderboardCutoff(parsed.data.period);
+    const candidates = await leaderboardCandidates(cutoff);
+    return res.set("Cache-Control", "private, no-store").json(getLeaderboard(req.db!, req.userId!, parsed.data, candidates, cutoff));
+  }));
   app.get("/api/discovery/search", requireAuth, discoveryLimit, route(async (req: AuthedRequest, res) => {
     const parsed = discoveryQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: "Enter a valid search." });
@@ -1230,14 +1262,14 @@ export function createApiApp() {
   }));
   app.get("/api/discovery/materials/:kind/:id", requireAuth, discoveryLimit, route(async (req: AuthedRequest, res) => {
     const kind = kindSchema.safeParse(req.params.kind);
-    const detail = kind.success && publicMaterialDetail(req.db!, req.params.id, kind.data);
+    const detail = kind.success && publicMaterialDetail(req.db!, req.params.id, kind.data, req.userId!);
     if (!detail) return res.status(404).json({ error: "Published material is unavailable." });
     return res.set("Cache-Control", "private, no-store").json(detail);
   }));
   app.get("/api/discovery/users/:id", requireAuth, discoveryLimit, route(async (req: AuthedRequest, res) => {
     const owner = req.db!.users.find(user => user.id === req.params.id && !user.suspended);
     if (!owner) return res.status(404).json({ error: "Profile is unavailable." });
-    return res.set("Cache-Control", "private, no-store").json({ profile: profileFields(owner), materials: profileMaterials(req.db!, owner) });
+    return res.set("Cache-Control", "private, no-store").json({ profile: profileFields(owner), materials: profileMaterials(req.db!, owner, req.userId!) });
   }));
   app.get("/api/discovery/users/:id/avatar", requireAuth, route(async (req: AuthedRequest, res) => {
     const owner = req.db!.users.find(user => user.id === req.params.id && !user.suspended);
@@ -1314,7 +1346,7 @@ export function createApiApp() {
       });
 
     res.json({
-      set: { ...publicStudySet(set), identificationTermCount: identificationTermCount(set, cards) },
+      set: { ...publicStudySet(set), identificationTermCount: identificationTermCount(set, cards), publicLikes: ownerLikeStates(req.db!, set) },
       creatorName: owner?.name ?? "You",
       cards,
       linkedGuideId: linkedGuide?.id ?? null,

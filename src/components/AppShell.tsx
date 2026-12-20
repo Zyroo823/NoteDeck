@@ -143,6 +143,7 @@ export function AppShell({
         <LibrarySearch key={currentPath} initialQuery={searchQuery} user={user} onNavigate={onNavigate} />
 
         <div className="flex items-center gap-2 shrink-0">
+          <div id="mock-test-sound-control" className="contents" />
           <a href="/profile" onClick={event => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();

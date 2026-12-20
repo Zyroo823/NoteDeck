@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Globe, Lock, ChevronDown } from "lucide-react";
-import type { MaterialKind, Publication } from "../types/discovery";
+import type { LikeState, MaterialKind, Publication } from "../types/discovery";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { LikeButton } from "./LikeButton";
 
 const empty: Publication = { is_public: false, published_at: null, description: "", tags: [] };
 const labels = { flashcards: "Flashcard set", practice: "Practice Test", mock: "Mock Test" };
 const field = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#0B0E17]";
 
-export function PublishControl({ setId, kind, initial, ready, onSaved }: {
-  setId: string; kind: MaterialKind; initial?: Publication; ready: boolean; onSaved: (publication: Publication) => void;
+export function PublishControl({ setId, kind, initial, initialLikes, ready, onSaved }: {
+  setId: string; kind: MaterialKind; initial?: Publication; initialLikes?: LikeState; ready: boolean; onSaved: (publication: Publication, likes?: LikeState) => void;
 }) {
   const [saved, setSaved] = useState(initial ?? empty);
   const [description, setDescription] = useState(saved.description);
@@ -37,10 +38,10 @@ export function PublishControl({ setId, kind, initial, ready, onSaved }: {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_public: isPublic, description, tags: nextTags }),
       });
-      const data = await response.json() as { publication?: Publication; error?: string };
+      const data = await response.json() as { publication?: Publication; likes?: LikeState; error?: string };
       if (!response.ok || !data.publication) throw new Error(data.error ?? "Could not save visibility.");
       setSaved(data.publication);
-      onSaved(data.publication);
+      onSaved(data.publication, data.likes);
       setDescription(data.publication.description);
       setTags(data.publication.tags.join(", "));
       if (details.current) details.current.open = false;
@@ -53,6 +54,7 @@ export function PublishControl({ setId, kind, initial, ready, onSaved }: {
   }
 
   return <>
+    {saved.is_public && ready && <LikeButton id={setId} kind={kind} state={initialLikes ?? { likeCount: 0, liked: false, canLike: false }} />}
     <details ref={details} className="relative" onKeyDown={event => {
       if (event.key === "Escape" && confirm === null) {
         event.preventDefault();

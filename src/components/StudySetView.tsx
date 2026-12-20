@@ -282,9 +282,11 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
           <PublishControl key={`${setId}:${mode === "test" ? "practice" : "flashcards"}`} setId={setId}
             kind={mode === "test" ? "practice" : "flashcards"}
             initial={detail.set.publications?.[mode === "test" ? "practice" : "flashcards"]}
+            initialLikes={detail.set.publicLikes?.[mode === "test" ? "practice" : "flashcards"]}
             ready={mode === "test" ? Boolean(detail.set.practiceQuizReady) : detail.cards.length > 0}
-            onSaved={publication => setDetail(previous => previous && ({ ...previous, set: { ...previous.set,
-              publications: { ...previous.set.publications, [mode === "test" ? "practice" : "flashcards"]: publication } } }))} />
+            onSaved={(publication, likes) => setDetail(previous => previous && ({ ...previous, set: { ...previous.set,
+              publications: { ...previous.set.publications, [mode === "test" ? "practice" : "flashcards"]: publication },
+              publicLikes: { ...previous.set.publicLikes, [mode === "test" ? "practice" : "flashcards"]: likes } } }))} />
           {detail.linkedGuideId ? (
             <button
               type="button"

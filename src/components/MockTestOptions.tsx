@@ -1,5 +1,45 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Play, Volume2, VolumeX } from "lucide-react";
 import { lofiTracks, type LofiTrack, type useLofiPlayer } from "@/src/lib/useLofiPlayer";
+
+export function MockTestSoundControl({ player }: { player: ReturnType<typeof useLofiPlayer> }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const Icon = player.muted || player.volume === 0 || player.track === "Off" ? VolumeX : Volume2;
+
+  useEffect(() => { setSlot(document.getElementById("mock-test-sound-control")); }, []);
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) {
+      if (!container.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") { setOpen(false); trigger.current?.focus(); }
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  if (!slot) return null;
+  return createPortal(<div ref={container} className="relative flex shrink-0">
+    <button ref={trigger} type="button" aria-label="Mock test sound settings" aria-expanded={open} aria-controls="mock-sound-popover"
+      title="Sound settings" onClick={() => setOpen(value => !value)}
+      className={`grid size-11 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] ${open ? "bg-indigo-100 text-indigo-700 dark:bg-[#292D50] dark:text-indigo-300" : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#1C2336] dark:text-slate-300 dark:hover:bg-slate-700"}`}>
+      <Icon aria-hidden="true" className="size-5" />
+    </button>
+    {open && <div id="mock-sound-popover" role="region" aria-label="Sound settings"
+      className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-lg dark:border-slate-700 dark:bg-[#141926] dark:text-slate-100">
+      <MockTestOptions feedback={false} onFeedbackChange={() => {}} player={player} active />
+    </div>}
+  </div>, slot);
+}
 
 export function MockTestOptions({ feedback, onFeedbackChange, player, active = false }: {
   feedback: boolean;

@@ -13,7 +13,7 @@ import type { SprintRoundRecord } from "./sprint-rounds";
 import type { GroupMockRound } from "./group-mock";
 import type { GroupMessageRecord } from "./group-chat";
 import { recordChanges, recordSnapshot, restoreRecords, storageRecords, type Collection, type StoredRecord } from "./record-storage";
-import type { Publications } from "../src/types/discovery";
+import type { MaterialKind, Publications } from "../src/types/discovery";
 
 export interface UserRecord {
   id: string;
@@ -137,6 +137,7 @@ export interface DatabaseState {
   folders?: FolderRecord[];
   studyGroups?: StudyGroupRecord[];
   studySets: StudySetRecord[];
+  setLikes?: { id: string; userId: string; setType: MaterialKind; setId: string; createdAt: string }[];
   cards: CardRecord[];
   studyGuides: StudyGuideRecord[];
   quizAttempts: QuizAttemptRecord[];
@@ -156,6 +157,7 @@ let database: ReturnType<typeof postgres> | undefined;
 let storageFormat: 1 | 2 = 1;
 let avatarTableAvailable = false;
 let publicationSearchAvailable = false;
+let likesIndexAvailable = false;
 const avatarSnapshots = new WeakMap<DatabaseState, Map<string, string>>();
 const snapshots = new WeakMap<DatabaseState, string>();
 const recordSnapshots = new WeakMap<DatabaseState, { revision: string; records: Map<string, string> }>();
@@ -191,6 +193,8 @@ export async function initializeStorage(): Promise<void> {
   avatarTableAvailable = avatarTable.available;
   const [publicationTable] = await database<{ available: boolean }[]>`select to_regclass('notedeck_private.study_publications') is not null as available`;
   publicationSearchAvailable = storageFormat === 2 && publicationTable.available;
+  const [likesTable] = await database<{ available: boolean }[]>`select to_regclass('notedeck_private.set_likes') is not null as available`;
+  likesIndexAvailable = publicationSearchAvailable && likesTable.available;
   // Legacy storage remains usable during a rolling deployment. Restart after migration.
   if (storageFormat === 1) return;
   await clearExpiredVideoResults();
@@ -403,6 +407,24 @@ export async function discoveryCandidates(query: string) {
   return new Set(rows.map(({ kind, id }) => `${kind}:${id}`));
 }
 
+export function likesStorageReady() {
+  return !database || storageFormat === 1 || likesIndexAvailable;
+}
+
+export async function leaderboardCandidates(cutoff: string | null) {
+  if (!database || !likesIndexAvailable) return undefined;
+  const rows = cutoff ? await database<{ id: string; kind: MaterialKind }[]>`
+    select distinct l.set_id as id, l.set_type as kind
+    from notedeck_private.set_likes l join notedeck_private.study_publications p
+      on p.set_id = l.set_id and p.kind = l.set_type
+    where p.is_public and l.created_at >= ${cutoff}::timestamptz
+  ` : await database<{ id: string; kind: MaterialKind }[]>`
+    select set_id as id, kind from notedeck_private.study_publications
+    where is_public and like_count > 0 order by like_count desc
+  `;
+  return new Set(rows.map(({ id, kind }) => `${kind}:${id}`));
+}
+
 async function loadAvatarUrls(state: DatabaseState) {
   if (!database || !avatarTableAvailable) return;
   const rows = await database<{ user_id: string; avatar_url: string }[]>`select user_id, avatar_url from notedeck_private.user_avatars`;
@@ -431,6 +453,11 @@ async function saveAvatarUrls(tx: postgres.TransactionSql, state: DatabaseState,
 }
 
 export async function writeDb(state: DatabaseState, snapshot = state): Promise<void> {
+  if (state.setLikes?.length) {
+    const users = new Set(state.users.map(user => user.id));
+    const sets = new Set(state.studySets.map(set => set.id));
+    state.setLikes = state.setLikes.filter(like => users.has(like.userId) && sets.has(like.setId));
+  }
   if (database && storageFormat === 1) {
     const revision = snapshots.get(snapshot);
     if (revision === undefined) throw new Error("Write requires a current storage snapshot.");

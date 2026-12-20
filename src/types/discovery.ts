@@ -16,7 +16,12 @@ export interface PublicProfile extends AvatarAppearance {
   id: string;
   name: string;
 }
-export interface PublicMaterial {
+export interface LikeState {
+  likeCount: number;
+  liked: boolean;
+  canLike: boolean;
+}
+export interface PublicMaterial extends LikeState {
   id: string;
   kind: MaterialKind;
   title: string;
@@ -29,4 +34,21 @@ export type DiscoveryResult = PublicMaterial | { id: string; kind: "users"; titl
 export interface PublicMaterialDetail extends PublicMaterial {
   cards?: { term: string; definition: string }[];
   questions?: { prompt: string; choices: string[] }[];
+}
+export const leaderboardPeriods = ["week", "month", "all"] as const;
+export type LeaderboardPeriod = typeof leaderboardPeriods[number];
+export type LeaderboardType = MaterialKind | "all" | "creators";
+export interface RankedMaterial extends PublicMaterial {
+  rank: number;
+  periodLikes: number;
+}
+export interface RankedCreator {
+  rank: number;
+  owner: PublicProfile;
+  periodLikes: number;
+  materialCount: number;
+}
+export interface LeaderboardPage {
+  results: (RankedMaterial | RankedCreator)[];
+  total: number;
 }

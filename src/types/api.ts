@@ -2,7 +2,7 @@ import type { StudyCoverage, StudyGuideContent } from "@/src/lib/schemas";
 import type { SprintEligibility } from "@/src/lib/sprint/eligibility";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
 import type { MockTestType } from "@/src/lib/quizFormat";
-import type { Publications } from "./discovery";
+import type { LikeState, MaterialKind, Publications } from "./discovery";
 
 export interface AvatarAppearance {
   avatarId?: string;
@@ -64,6 +64,7 @@ export interface LibrarySetSummary {
   canMockTest?: boolean;
   practiceQuestionCount?: number;
   mockQuestionCount?: number;
+  publicLikes?: Partial<Record<MaterialKind, LikeState>>;
   createdAt: string;
   updatedAt: string;
 }
@@ -162,6 +163,7 @@ export interface StudySetDetail {
     title: string;
     sourceType: "manual" | "ai" | "audio";
     publications?: Publications;
+    publicLikes?: Partial<Record<MaterialKind, LikeState>>;
     hasGeneratedTest: boolean;
     hasMockTest?: boolean;
     practiceQuizReady?: boolean;

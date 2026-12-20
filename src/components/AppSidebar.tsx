@@ -1,5 +1,5 @@
 import { type MouseEvent, type ReactNode } from "react";
-import { Activity, ClipboardCheck, ClipboardList, FileText, Folder, Gamepad2, Home, Layers, Plus, UsersRound } from "lucide-react";
+import { Activity, ClipboardCheck, ClipboardList, FileText, Folder, Gamepad2, Home, Layers, Plus, Trophy, UsersRound } from "lucide-react";
 import { mockTestPath } from "@/src/lib/assessmentRoutes";
 import type { FolderSummary } from "@/src/types/api";
 
@@ -59,6 +59,7 @@ export function AppNavigation({ folders, foldersFailed, currentPath, onNavigate,
           {!hideHome && <li>{navLink("/", "Home", <Home aria-hidden="true" className={iconClass} />)}</li>}
           <li>{navLink("/games", "Games", <Gamepad2 aria-hidden="true" className={iconClass} />)}</li>
           <li>{navLink("/study-groups", "Study groups", <UsersRound aria-hidden="true" className={iconClass} />)}</li>
+          <li>{navLink("/leaderboard", "Leaderboard", <Trophy aria-hidden="true" className={iconClass} />)}</li>
           <li>{navLink(mockTestPath, "Mock Test", <ClipboardList aria-hidden="true" className={iconClass} />)}</li>
         </ul>
       </div>
