@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useEffect, useState, type FormEvent } from "react";
 import { ClipboardCheck, ClipboardList } from "lucide-react";
 import type { LibrarySetSummary } from "@/src/types/api";
@@ -49,11 +50,11 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
       </Heading>
       {match && <p className="text-sm text-slate-600 dark:text-slate-300">Pair up to six terms with their definitions. Choose a study set to play.</p>}
       {mock && <p className="text-sm text-slate-600 dark:text-slate-400">Choose a set for 50 very hard situational and identification questions, one at a time.</p>}
-      <div className={match ? undefined : "rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]"}>
+      <div className={match ? undefined : `rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]${!error && !eligible ? " min-h-32" : ""}`}>
         {error ? (
           <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>
         ) : !eligible ? (
-          <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading study sets…</p>
+          <ListSkeleton label="Loading study sets…" />
         ) : eligible.length === 0 ? (
           <>
             <p className="text-sm text-slate-600 dark:text-slate-300">{match ? "Add at least three cards with distinct terms and definitions to play Match." : mock
@@ -71,7 +72,7 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
               className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-[#0B0E17]">
               <option value="" disabled>Select a set</option>
               {eligible.map((deck) => (
-                <option value={deck.id} key={deck.id}>{deck.title} ({deck.cardCount} cards)</option>
+                <option value={deck.id} key={deck.id}>{deck.title} ({deck.savedFrom?.kind === "mock" ? `${deck.mockQuestionCount} questions` : deck.savedFrom?.kind === "practice" ? `${deck.practiceQuestionCount} questions` : `${deck.cardCount} cards`})</option>
               ))}
             </select>
             <button type="submit" disabled={!selectedSet}

@@ -22,6 +22,7 @@ create table if not exists notedeck_private.folders partition of notedeck_privat
 create table if not exists notedeck_private.study_groups partition of notedeck_private.study_records for values in ('studyGroups');
 create table if not exists notedeck_private.study_sets partition of notedeck_private.study_records for values in ('studySets');
 create table if not exists notedeck_private.like_records partition of notedeck_private.study_records for values in ('setLikes');
+create table if not exists notedeck_private.report_records partition of notedeck_private.study_records for values in ('reports');
 create table if not exists notedeck_private.cards partition of notedeck_private.study_records for values in ('cards');
 create table if not exists notedeck_private.study_guides partition of notedeck_private.study_records for values in ('studyGuides');
 create table if not exists notedeck_private.quiz_attempts partition of notedeck_private.study_records for values in ('quizAttempts');

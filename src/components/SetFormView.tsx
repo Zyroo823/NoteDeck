@@ -1,3 +1,4 @@
+import { notify } from "@/src/components/UiFeedback";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { studySetInputSchema, type CardInput } from "@/src/lib/schemas";
@@ -101,10 +102,12 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
         setErrorMessage(data.error ?? "Failed to save study set.");
         return;
       }
+      notify("Study set saved.");
       const nextId = mode === "create" ? data.set?.id : setId;
       onNavigate(`/sets/${nextId}`);
     } catch {
       setErrorMessage("Network error while saving study set.");
+      notify("Could not save your study set. Try again.", true);
     } finally {
       setSaving(false);
     }

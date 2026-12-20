@@ -59,7 +59,15 @@ test("group chat persists member messages and protects reports and moderation", 
   assert.deepEqual(sent.map(response => response.status), [200, 200]);
   assert.equal((await api(chat, member, "POST", message)).status, 200);
   assert.equal((await api(chat, owner, "POST", message)).status, 409);
-  const { messages } = await (await api(chat, member)).json();
+  const firstPage = await api(chat, member);
+  const etag = firstPage.headers.get("etag");
+  assert(etag);
+  const unchanged = await fetch(origin + "/api" + chat, { headers: { Cookie: member, "If-None-Match": etag } });
+  assert.equal(unchanged.status, 304);
+  assert.equal(await unchanged.text(), "");
+  const denied = await fetch(origin + "/api" + chat, { headers: { Cookie: outsider, "If-None-Match": etag } });
+  assert.equal(denied.status, 404);
+  const { messages } = await firstPage.json();
   assert.equal(messages.length, 2);
   assert.equal(messages.find((row: { id: string }) => row.id === id).text, "Hello <b>group</b>!");
   assert(!JSON.stringify(messages).includes("@example.test"));

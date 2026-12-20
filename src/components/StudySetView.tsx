@@ -1,3 +1,4 @@
+import { ListSkeleton, notify } from "@/src/components/UiFeedback";
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Check, ClipboardCheck, Ellipsis, FileText, Gamepad2, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cardInputSchema, type AccountSettings } from "@/src/lib/schemas";
@@ -128,6 +129,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
         setErrorMessage(data.error ?? "Failed to delete set.");
         return;
       }
+      notify("Study set deleted.");
       onNavigate("/library");
     } catch {
       setErrorMessage("Network error while deleting set.");
@@ -272,9 +274,9 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
             {detail.set.title}
           </h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-            <span className="wrap-anywhere">Created by {detail.creatorName}</span>
+            <span className="wrap-anywhere">{detail.set.savedFrom ? `Saved from ${detail.set.savedFrom.ownerName}` : `Created by ${detail.creatorName}`}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono-nums">{detail.cards.length} terms</span>
+            <span className="font-mono-nums">{detail.set.savedFrom?.kind === "practice" && mode === "test" ? `${detail.set.practiceQuestionCount} questions` : `${detail.cards.length} terms`}</span>
           </div>
         </div>
 
@@ -298,14 +300,14 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
             </button>
           ) : null}
 
-          <button
+          {detail.set.savedFrom?.kind !== "practice" && <button
             type="button"
             onClick={() => onNavigate(`/sets/${setId}/edit`)}
             className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium whitespace-nowrap transition hover:bg-slate-100 dark:border-slate-700 dark:bg-[#141926] dark:hover:bg-[#1C2336]"
           >
             <Pencil className="h-4 w-4" />
             Edit
-          </button>
+          </button>}
 
           <details ref={actionsRef}
             className="relative"
@@ -369,14 +371,15 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
 
       <div id="study-panel-flashcards" role="tabpanel" aria-labelledby="study-tab-flashcards" hidden={mode !== "flashcards"}>
         {mode === "flashcards" && (preferences ? <FlashcardViewer cards={detail.cards} preferences={preferences} /> :
-          <p role="status">Loading study preferences…</p>)}
+          <ListSkeleton label="Loading study preferences…" />)}
       </div>
       <div id="study-panel-test" role="tabpanel" aria-labelledby="study-tab-test" hidden={mode !== "test"}>
         {preferences ? <AssessmentSession key={detail.set.updatedAt} setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
             readyBank={detail.set.practiceQuizReady}
             practiceCardCount={practiceCards(detail.cards).length}
+            savedQuestionCount={detail.set.savedFrom?.kind === "practice" ? detail.set.practiceQuestionCount : undefined}
             preferences={preferences} onBankPrepared={() => { void loadSet(true); }} onAttemptSaved={() => { void loadSet(true); }} /> :
-            <p role="status">Loading study preferences…</p>}
+            <ListSkeleton label="Loading study preferences…" />}
       </div>
       <div id="study-panel-videos" role="tabpanel" aria-labelledby="study-tab-videos" hidden={mode !== "videos"}>
         {mode === "videos" && <LearningVideos key={setId} setId={setId}

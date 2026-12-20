@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useEffect, useState, type FormEvent } from "react";
 import { ExternalLink, Play, Search, Youtube } from "lucide-react";
 import type { LearningVideoResults } from "../types/api";
@@ -81,7 +82,7 @@ export function LearningVideos({ setId, topic }: { setId: string; topic: string 
         {!available && !loading && <p className="text-sm text-slate-600 dark:text-slate-400">In-app recommendations are currently unavailable. You can still search on YouTube.</p>}
       </form>
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {loading && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading video recommendations…</p>}
+      {loading && <ListSkeleton label="Loading video recommendations…" />}
       {result && <>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="min-w-0 wrap-anywhere text-sm font-medium text-slate-700 dark:text-slate-300">Suggested by topic · {result.query}</p>

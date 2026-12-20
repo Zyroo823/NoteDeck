@@ -1,3 +1,4 @@
+import { notify } from "@/src/components/UiFeedback";
 import { useEffect, useId, useRef, useState } from "react";
 import { Globe, Lock, ChevronDown } from "lucide-react";
 import type { LikeState, MaterialKind, Publication } from "../types/discovery";
@@ -40,6 +41,7 @@ export function PublishControl({ setId, kind, initial, initialLikes, ready, onSa
       });
       const data = await response.json() as { publication?: Publication; likes?: LikeState; error?: string };
       if (!response.ok || !data.publication) throw new Error(data.error ?? "Could not save visibility.");
+      notify(isPublic ? "Study material published." : "Study material is now private.");
       setSaved(data.publication);
       onSaved(data.publication, data.likes);
       setDescription(data.publication.description);
@@ -47,6 +49,7 @@ export function PublishControl({ setId, kind, initial, initialLikes, ready, onSa
       if (details.current) details.current.open = false;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not save visibility.");
+      notify("Could not update visibility. Try again.", true);
     } finally {
       setSaving(false);
       setConfirm(null);
@@ -63,7 +66,7 @@ export function PublishControl({ setId, kind, initial, initialLikes, ready, onSa
       }
     }}>
       <summary aria-label={`Publish ${label}, currently ${saved.is_public ? "public" : "private"}`}
-        className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-[#141926] dark:hover:bg-[#1C2336] [&::-webkit-details-marker]:hidden">
+        className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-[#141926] dark:hover:bg-[#1C2336] [&::-webkit-details-marker]:hidden">
         <Icon aria-hidden="true" className="size-4 text-[#5B6CFA]" /> Publish <span className="text-slate-500 dark:text-slate-400">{saved.is_public ? "Public" : "Private"}</span> <ChevronDown aria-hidden="true" className="size-3.5" />
       </summary>
       <div className="absolute z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xl max-sm:fixed max-sm:inset-x-4 max-sm:top-24 max-sm:max-h-[calc(100dvh-7rem)] max-sm:w-auto max-sm:overflow-y-auto sm:right-0 dark:border-slate-700 dark:bg-[#141926]">
@@ -73,7 +76,7 @@ export function PublishControl({ setId, kind, initial, initialLikes, ready, onSa
           {[false, true].map(value => <button type="button" key={String(value)} aria-pressed={saved.is_public === value}
             disabled={saving || (value && !ready && !saved.is_public)}
             onClick={() => { if (value !== saved.is_public) setConfirm(value); }}
-            className={`min-h-10 rounded-xl border text-sm font-semibold disabled:opacity-50 ${saved.is_public === value ? "border-indigo-400 bg-indigo-50 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200" : "border-slate-300 dark:border-slate-700"}`}>
+            className={`min-h-11 rounded-xl border text-sm font-semibold disabled:opacity-50 ${saved.is_public === value ? "border-indigo-400 bg-indigo-50 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200" : "border-slate-300 dark:border-slate-700"}`}>
             {value ? "Public" : "Private"}
           </button>)}
         </div>
@@ -84,7 +87,7 @@ export function PublishControl({ setId, kind, initial, initialLikes, ready, onSa
         <input id={`${id}-tags`} value={tags} maxLength={270} onChange={event => setTags(event.target.value)} className={field} placeholder="biology, cells" />
         {error && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p>}
         <button type="button" disabled={saving || (saved.is_public && !ready)} onClick={() => void save(saved.is_public)}
-          className="min-h-10 w-full rounded-xl bg-[#494bd2] px-3 text-sm font-semibold text-white hover:bg-[#4B5CE8] disabled:opacity-50">
+          className="min-h-11 w-full rounded-xl bg-[#494bd2] px-3 text-sm font-semibold text-white hover:bg-[#4B5CE8] disabled:opacity-50">
           {saving ? "Saving…" : "Save details"}
         </button>
       </div>

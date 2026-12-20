@@ -1,3 +1,4 @@
+import { ListSkeleton, notify } from "@/src/components/UiFeedback";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, ChevronDown, Copy, KeyRound, LayoutGrid, MessageSquare, Plus, RefreshCw, UsersRound } from "lucide-react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
@@ -113,7 +114,7 @@ export function StudyGroupsView({ onOpenGroup }: { onOpenGroup: (id: string) => 
             <button type="button" className={secondary} onClick={() => setRetry((value) => value + 1)}>Try again</button>
           </div>
         ) : null}
-        {!loadError && groups === null && <p role="status" className={muted}>Loading groups…</p>}
+        {!loadError && groups === null && <ListSkeleton label="Loading groups…" />}
         {groups?.length === 0 && <p className={`${surface} ${muted}`}>You haven’t joined any groups yet.</p>}
         {groups && groups.length > 0 && (
           <ul className="grid gap-3 lg:grid-cols-2">
@@ -186,6 +187,7 @@ export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: 
     try {
       await navigator.clipboard.writeText(code);
       setNotice("Invite code copied.");
+      notify("Invite code copied.");
     } catch {
       codeField.current?.focus();
       codeField.current?.select();
@@ -236,7 +238,7 @@ export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: 
         <ArrowLeft aria-hidden="true" className="size-4" /> <span className={view === "chat" && group ? "max-md:sr-only" : ""}>Study groups</span>
       </button>
       {error && <GroupError message={error} />}
-      {!group && loading && <p role="status" className={muted}>Loading study group…</p>}
+      {!group && loading && <ListSkeleton label="Loading study group…" />}
       {!group && !loading && <button type="button" onClick={() => setRefresh((value) => value + 1)} className={secondary}>Try again</button>}
 
       {group && (
@@ -255,7 +257,7 @@ export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: 
           </div>
           <GroupChatPanel url={`${url}/messages`} active={view === "chat"} userId={userId} isOwner={group.isOwner} memberCount={group.memberCount} />
           <div hidden={view !== "overview"} className="space-y-5">
-          <GroupMockPanel url={`${url}/mock-round`} isOwner={group.isOwner} />
+          <GroupMockPanel url={`${url}/mock-round`} isOwner={group.isOwner} active={view === "overview"} />
 
           {inviteCode && (
             <section aria-labelledby="invite-friends" className={`${surface} space-y-3`}>

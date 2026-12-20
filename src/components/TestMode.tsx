@@ -61,12 +61,14 @@ function QuizClock({ startedAt }: { startedAt: string }) {
 }
 
 export function AssessmentSession({ setId, title, active, mode, readyBank = false, mockConfig,
-  preferences = defaultAccountSettings, onAttemptSaved, onBankPrepared, practiceCardCount = 0 }: {
+  preferences = defaultAccountSettings, onAttemptSaved, onBankPrepared, practiceCardCount = 0, savedQuestionCount, savedMock = false }: {
   setId: string; title: string; active: boolean; mode: AssessmentMode; readyBank?: boolean; onAttemptSaved: () => void;
   mockConfig?: { readyMockTypes?: MockTestType[]; pendingMockType?: MockTestType; identificationTermCount?: number };
   onBankPrepared?: () => void;
   preferences?: Pick<AccountSettings, "quizTimer">;
   practiceCardCount?: number;
+  savedQuestionCount?: number;
+  savedMock?: boolean;
 }) {
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -75,7 +77,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const [missing, setMissing] = useState(false);
   const [preparedPractice, setPreparedPractice] = useState(false);
   const [preparedMockTypes, setPreparedMockTypes] = useState<MockTestType[]>([]);
-  const [mockType, setMockType] = useState(mockConfig?.pendingMockType ?? "mixed");
+  const [mockType, setMockType] = useState(mockConfig?.pendingMockType ?? (savedMock ? mockConfig?.readyMockTypes?.[0] : undefined) ?? "mixed");
   const [practiceFormat, setPracticeFormat] = useState<"multipleChoice" | "identification" | "trueFalse" | "custom">("multipleChoice");
   const [customMix, setCustomMix] = useState<PracticeMix>(() => ({ multipleChoice: Math.ceil(practiceCardCount / 3), identification: Math.floor(practiceCardCount / 3), trueFalse: practiceCardCount - Math.ceil(practiceCardCount / 3) - Math.floor(practiceCardCount / 3) }));
   const [generatingMock, setGeneratingMock] = useState(false);
@@ -96,10 +98,12 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const pendingMockType = attempt?.result || startingRetake ? undefined : mockConfig?.pendingMockType;
   const hasMockBank = mockConfig?.readyMockTypes?.includes(mockType) ||
     preparedMockTypes.includes(mockType) || (mockType === "mixed" && readyBank);
-  const customPractice = !mock && !match && practiceFormat !== "multipleChoice";
+  const bankOnly = savedQuestionCount !== undefined && !practiceCardCount && readyBank;
+  const availablePracticeQuestions = bankOnly ? savedQuestionCount : practiceCardCount;
+  const customPractice = !bankOnly && !mock && !match && practiceFormat !== "multipleChoice";
   const practiceMix: PracticeMix = practiceFormat === "custom" ? customMix : { multipleChoice: 0, identification: practiceFormat === "identification" ? practiceCardCount : 0, trueFalse: practiceFormat === "trueFalse" ? practiceCardCount : 0 };
-  const practiceTotal = customPractice ? practiceMixTotal(practiceMix) : practiceCardCount;
-  const invalidMix = !mock && !match && (practiceTotal < 1 || practiceTotal > practiceCardCount);
+  const practiceTotal = customPractice ? practiceMixTotal(practiceMix) : availablePracticeQuestions;
+  const invalidMix = !mock && !match && (practiceTotal < 1 || practiceTotal > availablePracticeQuestions);
   const quizReady = mock ? pendingMockType === mockType || hasMockBank : customPractice || readyBank || preparedPractice;
   const needsGeneration = !match && !quizReady && (showSetup || !rememberedAttempt(setId, mode));
   const termCount = mockConfig?.identificationTermCount ?? 0;
@@ -254,7 +258,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
       <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity} options</h2>
       <p className={`mt-1 text-sm ${muted}`}>
         {mock ? `Very hard · ${MOCK_QUESTIONS} multiple-choice questions · Up to 100 Study Points.` :
-          `${practiceTotal} of ${practiceCardCount} available questions · Up to 45 Study Points.`}
+          `${practiceTotal} of ${availablePracticeQuestions} available questions · Up to 45 Study Points.`}
         {" "}An unfinished quiz resumes with its original questions.
       </p>
       <form className="mt-3 max-w-xl space-y-3" onSubmit={(event) => {
@@ -278,10 +282,10 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
             setMockType(event.target.value as MockTestType);
             setGenerationError("");
           }} className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-[#0B0E17]">
-            {MOCK_TEST_TYPES.map(type => <option key={type} value={type}>{MOCK_TEST_TYPE_LABELS[type]}</option>)}
+            {MOCK_TEST_TYPES.filter(type => !savedMock || mockConfig?.readyMockTypes?.includes(type)).map(type => <option key={type} value={type}>{MOCK_TEST_TYPE_LABELS[type]}</option>)}
           </select>
         </label>}
-        {!mock && !match && <>
+        {!mock && !match && !bankOnly && <>
           <label className="block text-sm font-medium">
             Question type
             <select value={practiceFormat} disabled={generatingMock} onChange={event => { setPracticeFormat(event.target.value as typeof practiceFormat); setGenerationError(""); }} className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-[#0B0E17]">

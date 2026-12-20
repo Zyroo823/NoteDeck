@@ -1,3 +1,4 @@
+import { ListSkeleton, notify } from "@/src/components/UiFeedback";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ChevronDown, ChevronUp, LockKeyhole, MessageSquare, Pin, Send, X } from "lucide-react";
 import { useReducedMotion } from "motion/react";
@@ -11,7 +12,7 @@ import type { GroupMessage, GroupMessagePage, GroupMessageQuote } from "../types
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const muted = "text-xs text-slate-600 dark:text-slate-400";
-const smallButton = "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-[#1C2336]";
+const smallButton = "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-[#1C2336]";
 const inputStyle = "min-w-0 w-full resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0B0E17] dark:text-slate-100";
 
 export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
@@ -28,6 +29,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
   const [showBottom, setShowBottom] = useState(false);
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
@@ -69,15 +71,23 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
     if (!active) return;
     const controller = new AbortController();
     let fetching = false;
+    let etag: string | null = null;
+    let etagRevision = revision.current;
+    let idle = false;
+    let lastRequest = 0;
     async function refresh() {
       if (fetching || request.current || document.hidden) return;
       fetching = true;
       const started = revision.current;
+      lastRequest = Date.now();
+      if (etagRevision !== started) { etag = null; etagRevision = started; }
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-        let res = await fetch(url + pageQuery(), { signal });
+        let res = await fetch(url + pageQuery(), { signal, headers: etag ? { "If-None-Match": etag } : undefined });
         if (res.status === 409) res = await fetch(url, { signal });
         if (controller.signal.aborted || started !== revision.current) return;
+        if (res.status === 304) { idle = true; setPollError(""); return; }
+        idle = false;
         if (res.status === 401 || res.status === 404) {
           pageRef.current = undefined;
           setPage(undefined);
@@ -87,6 +97,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         if (!res.ok) throw new Error("Could not refresh messages. Retrying automatically.");
         const data = await res.json() as GroupMessagePage;
         if (!controller.signal.aborted && started === revision.current) {
+          etag = res.headers.get("ETag");
           applyPage(data);
           setDenied(false);
           setPollError("");
@@ -98,14 +109,16 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
       }
     }
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 5000);
+    const interval = window.setInterval(() => {
+      if (!idle || revision.current !== etagRevision || Date.now() - lastRequest >= 9_500) void refresh();
+    }, 5000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       controller.abort();
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [active, url]);
+  }, [active, url, retry]);
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
@@ -256,6 +269,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
       try {
         await navigator.clipboard.writeText(publicText(message.text));
         setNotice("Copied");
+      notify("Message copied.");
       } catch {
         setError("Could not copy the message. Try selecting its text.");
       }
@@ -308,7 +322,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         }}
         className="relative h-full space-y-1.5 overflow-y-auto md:h-[min(52dvh,34rem)] md:min-h-64 md:overscroll-contain bg-slate-50/70 px-3 py-2 sm:px-5 md:py-5 dark:bg-[#0B0E17]">
         {olderCursor && <div className="mb-3 text-center"><button type="button" className={smallButton} disabled={busy} onClick={loadOlder}><ChevronUp className="size-4" aria-hidden="true" /> Older messages</button></div>}
-        {messages === undefined && !pollError && <p role="status" className={`text-center ${muted}`}>Loading messages…</p>}
+        {messages === undefined && !pollError && <ListSkeleton label="Loading messages…" />}
         {messages?.length === 0 && !denied && <div className="grid min-h-full place-content-center gap-2 px-3 text-center">
           <MessageSquare className="mx-auto size-9 text-indigo-500 dark:text-indigo-300" aria-hidden="true" />
           <h3 className="text-sm font-semibold">Start the conversation</h3>
@@ -376,7 +390,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
     </div>
     <form onSubmit={event => void send(event)} className="sticky bottom-0 z-20 shrink-0 space-y-2 rounded-b-2xl border-t border-slate-200 bg-white p-2 sm:p-4 md:static dark:border-slate-800 dark:bg-[#141926]">
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-      {pollError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{pollError}</p>}
+      {pollError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{pollError} {!denied && <button type="button" className="min-h-11 px-2 underline" onClick={() => setRetry(value => value + 1)}>Try again</button>}</p>}
       {notice && notice !== "Copied" && <p role="status" className={muted}>{notice}</p>}
       <p role="status" className={`empty:hidden ${muted}`}>{typing.length > 0 ? `${typing.map(publicText).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…` : ""}</p>
       {reply && <div className="flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 dark:bg-[#1C2336]">

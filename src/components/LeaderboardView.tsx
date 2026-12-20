@@ -58,11 +58,11 @@ export function LeaderboardView({ onNavigate }: { onNavigate: (path: string) => 
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div role="group" aria-label="Rank by" className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 dark:bg-[#1C2336]">
         {tabs.map(tab => <button key={tab.value} type="button" aria-pressed={type === tab.value} onClick={() => selectType(tab.value)}
-          className={`min-h-10 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-indigo-500 ${type === tab.value ? "bg-white text-indigo-700 shadow-sm dark:bg-[#141926] dark:text-indigo-300" : "text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-white/5"}`}>{tab.label}</button>)}
+          className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-indigo-500 ${type === tab.value ? "bg-white text-indigo-700 shadow-sm dark:bg-[#141926] dark:text-indigo-300" : "text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-white/5"}`}>{tab.label}</button>)}
       </div>
       <label className="flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300">
         Period <select value={period} onChange={event => selectPeriod(event.target.value as LeaderboardPeriod)}
-          className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-[#141926] dark:text-slate-100">
+          className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-[#141926] dark:text-slate-100">
           {periods.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       </label>
@@ -76,7 +76,7 @@ export function LeaderboardView({ onNavigate }: { onNavigate: (path: string) => 
       {error ? <div className="px-4 py-12 text-center"><p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not load the leaderboard.</p>
         <button type="button" onClick={() => setRefresh(value => value + 1)} className="mt-2 min-h-11 font-semibold text-indigo-700 dark:text-indigo-300">Try again</button></div>
         : !page && loading ? <div role="status" className="space-y-4 p-5"><span className="sr-only">Loading leaderboard</span>{Array.from({ length: 5 }, (_, i) => <div key={i} className="h-11 rounded-lg bg-slate-100 motion-safe:animate-pulse dark:bg-[#1C2336]" />)}</div>
-          : !page?.results.length ? <div className="flex flex-col items-center gap-2 px-5 py-14 text-center"><Star aria-hidden="true" className="size-8 text-slate-400" /><h2 className="font-semibold">No likes yet</h2><p className="max-w-sm text-sm text-slate-600 dark:text-slate-400">Public study material with likes will appear here. Try another period or category.</p></div>
+          : !page?.results.length ? <div className="flex flex-col items-center gap-2 px-5 py-14 text-center"><Star aria-hidden="true" className="size-8 text-slate-400" /><h2 className="font-semibold">No likes yet</h2><p className="max-w-sm text-sm text-slate-600 dark:text-slate-400">Public study material with likes will appear here. Try another period or category.</p><button type="button" onClick={() => selectPeriod("all")} className="min-h-11 font-semibold text-sm text-indigo-700 dark:text-indigo-300">View all time</button></div>
             : <ol start={offset + 1} className="divide-y divide-slate-200 dark:divide-slate-800">
               {page.results.map(row => {
                 const material = "kind" in row ? row : undefined;

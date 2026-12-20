@@ -13,7 +13,7 @@ import type { SprintRoundRecord } from "./sprint-rounds";
 import type { GroupMockRound } from "./group-mock";
 import type { GroupMessageRecord } from "./group-chat";
 import { recordChanges, recordSnapshot, restoreRecords, storageRecords, type Collection, type StoredRecord } from "./record-storage";
-import type { MaterialKind, Publications } from "../src/types/discovery";
+import type { MaterialKind, Publications, PublicContentReport, SavedFrom } from "../src/types/discovery";
 
 export interface UserRecord {
   id: string;
@@ -43,6 +43,7 @@ export interface StudySetRecord {
   folderId: string | null;
   title: string;
   publications?: Publications;
+  savedFrom?: SavedFrom;
   sourceType: "manual" | "ai" | "audio";
   studySource?: StudySource;
   coverage?: StudyCoverage;
@@ -139,6 +140,7 @@ export interface DatabaseState {
   studyGroups?: StudyGroupRecord[];
   studySets: StudySetRecord[];
   setLikes?: { id: string; userId: string; setType: MaterialKind; setId: string; createdAt: string }[];
+  reports?: PublicContentReport[];
   cards: CardRecord[];
   studyGuides: StudyGuideRecord[];
   quizAttempts: QuizAttemptRecord[];
@@ -159,6 +161,7 @@ let storageFormat: 1 | 2 = 1;
 let avatarTableAvailable = false;
 let publicationSearchAvailable = false;
 let likesIndexAvailable = false;
+let publicContentTablesAvailable = false;
 const avatarSnapshots = new WeakMap<DatabaseState, Map<string, string>>();
 const snapshots = new WeakMap<DatabaseState, string>();
 const recordSnapshots = new WeakMap<DatabaseState, { revision: string; records: Map<string, string> }>();
@@ -196,6 +199,10 @@ export async function initializeStorage(): Promise<void> {
   publicationSearchAvailable = storageFormat === 2 && publicationTable.available;
   const [likesTable] = await database<{ available: boolean }[]>`select to_regclass('notedeck_private.set_likes') is not null as available`;
   likesIndexAvailable = publicationSearchAvailable && likesTable.available;
+  const [contentTables] = await database<{ available: boolean }[]>`select
+    to_regclass('notedeck_private.saved_set_refs') is not null and
+    to_regclass('notedeck_private.reports') is not null as available`;
+  publicContentTablesAvailable = contentTables.available;
   // Legacy storage remains usable during a rolling deployment. Restart after migration.
   if (storageFormat === 1) return;
   await clearExpiredVideoResults();
@@ -389,8 +396,83 @@ export async function readDb(): Promise<DatabaseState> {
   return state;
 }
 
+// Read-only endpoints can load a subset. Keep full revision-checked snapshots for writes.
+export async function readScopedDb(token: string, scope: "notifications" | "group" | "generation" | "home" | "library", recordId?: string): Promise<DatabaseState> {
+  if (!database || storageFormat !== 2) return readDb();
+  const state = emptyDatabase();
+  let userId: string;
+  try {
+    const claims = JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString("utf8"));
+    if (typeof claims.uid !== "string") return state;
+    userId = claims.uid;
+  } catch { return state; }
+  const [user] = await database<{ payload: UserRecord }[]>`
+    select payload from notedeck_private.users where record_id = ${userId}
+  `;
+  if (!user) return state;
+  state.users = [user.payload];
+  if (verifySessionToken(token, state) !== userId) return state;
+  if (scope === "home" || scope === "library") {
+    const collections: Collection[] = scope === "home" ? ["studySets", "studyGuides", "quizAttempts"] : ["studySets", "studyGuides"];
+    const records = await database<StoredRecord[]>`
+      with owned_sets as (select record_id from notedeck_private.study_sets where payload->>'userId' = ${userId})
+      select collection, record_id, ordinal, payload from notedeck_private.study_records
+      where (collection = any(${collections}::text[]) and payload->>'userId' = ${userId})
+        or (collection = 'cards' and payload->>'setId' in (select record_id from owned_sets))
+        or (${scope === "library"} and collection = 'setLikes' and payload->>'setId' in (select record_id from owned_sets))
+      order by collection, ordinal
+    `;
+    return { ...state, ...restoreRecords([...collections, "cards", "setLikes"], records) };
+  }
+  if (scope === "generation") {
+    const jobs = await database<{ payload: GenerationJobRecord }[]>`
+      select payload - 'studySource' - 'generatedTest' as payload
+      from notedeck_private.generation_jobs where record_id = ${recordId!} and payload->>'userId' = ${userId}
+    `;
+    state.generationJobs = jobs.map(row => row.payload);
+    return state;
+  }
+  if (scope === "notifications") {
+    const records = await database<StoredRecord[]>`
+      select collection, record_id, ordinal,
+        case collection
+          when 'studySets' then payload - array['studySource', 'chatTurns', 'pendingAssessment', 'pendingMockAttempt', 'pendingMatchAttempt', 'generatedTest', 'mockTest', 'mockTestVariants']
+          when 'generationJobs' then (payload - array['studySource', 'generatedTest']) || '{"previewResult":null}'::jsonb
+          else payload
+        end as payload
+      from notedeck_private.study_records
+      where collection in ('studySets', 'quizAttempts', 'generationJobs') and payload->>'userId' = ${userId}
+      order by collection, ordinal
+    `;
+    return { ...state, ...restoreRecords(["studySets", "quizAttempts", "generationJobs"], records) };
+  }
+  const groups = await database<{ payload: StudyGroupRecord }[]>`
+    select payload - 'mockRound' as payload from notedeck_private.study_groups
+    where (payload->'memberIds') ? ${userId} and (${recordId ?? null}::text is null or record_id = ${recordId ?? null})
+    order by ordinal
+  `;
+  state.studyGroups = groups.map(row => row.payload);
+  const senderIds = [...new Set(state.studyGroups.flatMap(group => (group.messages ?? []).map(message => message.senderId)))].filter(id => id !== userId);
+  if (senderIds.length) {
+    const senders = await database<{ payload: UserRecord }[]>`select payload from notedeck_private.users where record_id = any(${senderIds}::text[])`;
+    state.users.push(...senders.map(row => row.payload));
+  }
+  if (avatarTableAvailable) {
+    const avatars = await database<{ user_id: string; avatar_url: string }[]>`
+      select user_id, avatar_url from notedeck_private.user_avatars where user_id = any(${state.users.map(row => row.id)}::text[])
+    `;
+    const urls = new Map(avatars.map(row => [row.user_id, row.avatar_url]));
+    for (const row of state.users) row.avatarUrl = urls.get(row.id);
+  }
+  return state;
+}
+
 export function avatarStorageReady() {
   return !database || avatarTableAvailable;
+}
+
+export function databaseRevision(state: DatabaseState) {
+  return database ? recordSnapshots.get(state)?.revision ?? snapshots.get(state) : undefined;
 }
 
 // PostgreSQL filters indexed titles/tags; the authenticated snapshot supplies the
@@ -410,6 +492,10 @@ export async function discoveryCandidates(query: string) {
 
 export function likesStorageReady() {
   return !database || storageFormat === 1 || likesIndexAvailable;
+}
+
+export function publicContentStorageReady() {
+  return !database || storageFormat === 1 || publicContentTablesAvailable;
 }
 
 export async function leaderboardCandidates(cutoff: string | null) {

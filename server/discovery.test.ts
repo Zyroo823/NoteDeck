@@ -16,9 +16,11 @@ test("published kinds are independently discoverable, and only owners can change
   const { createApiApp } = await import("../server");
   const db = await readDb();
   db.users.push(
-    { id: "owner", name: "Biology Learner", email: "private-owner@example.test", createdAt: "now", equippedCosmetics: { avatar: "jade", frame: "midnight-orbitals" } },
+    { id: "owner", name: "Biology Learner", email: "private-owner@example.test", createdAt: "2025-09-15T00:00:00.000Z", equippedCosmetics: { avatar: "jade", frame: "midnight-orbitals" } },
     { id: "viewer", name: "Viewer", email: "private-viewer@example.test", createdAt: "now" },
     { id: "other", name: "Other learner", email: "other@example.test", createdAt: "now" },
+    ...[1, 2, 3].map(index => ({ id: `reporter-${index}`, name: `Reporter ${index}`, email: `reporter-${index}@example.test`, createdAt: "2026-01-01T00:00:00.000Z" })),
+    { id: "admin", name: "Moderator", email: "admin@example.test", createdAt: "now", role: "admin" },
   );
   const question = (index: number) => ({ prompt: `Question ${index}`, choices: ["B", "C", "D", "A"], correctIndex: 3 });
   db.studySets.push({
@@ -38,8 +40,8 @@ test("published kinds are independently discoverable, and only owners can change
   assert(address && typeof address !== "string");
   const origin = `http://127.0.0.1:${address.port}`;
   const token = (id: string) => `notedeck_session=${createSessionToken(db.users.find(user => user.id === id)!)}`;
-  const request = (path: string, who = "viewer", body?: unknown) => fetch(origin + "/api" + path, {
-    method: body ? "PATCH" : "GET", headers: { Origin: origin, Cookie: who ? token(who) : "", "Content-Type": "application/json" },
+  const request = (path: string, who = "viewer", body?: unknown, method = body ? "PATCH" : "GET") => fetch(origin + "/api" + path, {
+    method, headers: { Origin: origin, Cookie: who ? token(who) : "", "Content-Type": "application/json" },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const publish = { is_public: true, description: "A set", tags: ["biology"] };
@@ -151,5 +153,114 @@ test("published kinds are independently discoverable, and only owners can change
       response = await request("/discovery/materials/mock/study/like", "owner", { liked: true });
     }
     assert.equal(response?.status, 429);
+  });
+
+  await t.test("saves are private, independent, unique by kind and playable", async () => {
+    const save = (kind: string, who = "viewer", body: unknown = {}) => request(`/discovery/materials/${kind}/study/save`, who, body, "POST");
+    assert.equal((await save("flashcards")).status, 404);
+    assert.equal((await request("/sets/study/publication/flashcards", "owner", publish)).status, 200);
+    assert.equal((await save("flashcards", "")).status, 401);
+    assert.equal((await save("flashcards", "owner")).status, 403);
+    assert.equal((await save("flashcards", "viewer", { ownerId: "owner" })).status, 400);
+    const concurrent = await Promise.all([save("flashcards"), save("flashcards")]);
+    const [first, second] = await Promise.all(concurrent.map(async response => {
+      assert.equal(response.status, 200);
+      return response.json();
+    }));
+    assert.equal(first.savedSetId, second.savedSetId);
+    assert.equal(first.saveCount, 1);
+    const practice = await (await save("practice")).json();
+    const savedMock = await (await save("mock")).json();
+    assert.equal(new Set([first.savedSetId, practice.savedSetId, savedMock.savedSetId]).size, 3);
+    const anotherCopy = await (await save("flashcards", "other")).json();
+    assert.equal(anotherCopy.saveCount, 2);
+    const detail = await (await request("/discovery/materials/flashcards/study")).json();
+    assert.equal(detail.saveCount, 2);
+    assert.equal(detail.savedSetId, first.savedSetId);
+    assert.equal(detail.likeCount, 2);
+    assert.equal((await request(`/sets/${first.savedSetId}`, "other")).status, 404);
+    assert.equal((await request(`/discovery/materials/flashcards/${first.savedSetId}`, "other")).status, 404);
+    const snapshot = await readDb();
+    const original = snapshot.studySets.find(set => set.id === "study")!;
+    const copies = snapshot.studySets.filter(set => set.userId === "viewer");
+    assert.equal(copies.length, 3);
+    for (const copy of copies) {
+      assert.equal(copy.savedFrom?.setId, "study");
+      assert.equal(copy.savedFrom?.ownerName, "Biology Learner");
+      assert.equal(copy.publications, undefined);
+      assert.equal(copy.studySource, undefined);
+      assert.equal(copy.folderId, null);
+    }
+    const copiedCard = snapshot.cards.find(card => card.setId === first.savedSetId)!;
+    assert.notEqual(copiedCard.id, "card");
+    assert.equal(copiedCard.isStarred, false);
+    assert.equal(copiedCard.masteryStatus, "new");
+    assert.equal(snapshot.cards.some(card => card.setId === practice.savedSetId || card.setId === savedMock.savedSetId), false);
+    assert.deepEqual(copies.find(set => set.id === practice.savedSetId)?.generatedTest, original.generatedTest);
+    assert.deepEqual(copies.find(set => set.id === savedMock.savedSetId)?.mockTest, original.mockTest);
+    original.title = "Edited original";
+    original.generatedTest![0].prompt = "Edited question";
+    snapshot.cards.find(card => card.id === "card")!.term = "Edited term";
+    await writeDb(snapshot);
+    assert.equal((await request("/sets/study/publication/flashcards", "owner", { ...publish, is_public: false })).status, 200);
+    const ownCopy = await (await request(`/sets/${first.savedSetId}`)).json();
+    assert.equal(ownCopy.set.title, "Cells");
+    assert.equal(ownCopy.cards[0].term, "Cell");
+    assert.equal(ownCopy.set.savedFrom.ownerName, "Biology Learner");
+    const library = await (await request("/library")).json();
+    assert(library.sets.find((set: { id: string }) => set.id === practice.savedSetId).canStartTest);
+    const attempt = await request("/assessments", "viewer", { setId: practice.savedSetId, mode: "test", format: "expanded" }, "POST");
+    assert.equal(attempt.status, 201);
+    const attemptData = await attempt.json();
+    assert(attemptData.questions.some((question: { prompt: string }) => question.prompt === "Question 0"));
+    assert.equal((await request("/assessments", "viewer", { setId: savedMock.savedSetId, mode: "mock", format: "expanded" }, "POST")).status, 201);
+  });
+
+  await t.test("one report per user, five distinct reports hide a publication, and only admins can review", async () => {
+    const report = (kind: string, who = "viewer", body: unknown = { reason: "Spam", note: "Review this" }) => request(`/discovery/reports/${kind}/${kind === "users" ? "owner" : "study"}`, who, body, "POST");
+    const adminPath = "/admin/public-content-reports";
+    assert.equal((await request("/sets/study/publication/flashcards", "owner", publish)).status, 200);
+    assert.equal((await report("flashcards", "")).status, 401);
+    assert.equal((await report("guides")).status, 400);
+    assert.equal((await report("flashcards", "viewer", { reason: "invalid" })).status, 400);
+    assert.equal((await report("flashcards", "viewer", { reason: "Spam", note: "a".repeat(1001) })).status, 400);
+    assert.equal((await report("users")).status, 201);
+    assert.equal((await report("users")).status, 409);
+    const profile = await (await request("/discovery/users/owner")).json();
+    assert.equal(profile.profile.email, undefined);
+    assert.equal(profile.totalLikes, 3);
+    assert.equal(profile.reported, true);
+    assert.equal(profile.joinedAt, "2025-09-15T00:00:00.000Z");
+    const concurrent = await Promise.all([report("flashcards"), report("flashcards")]);
+    assert.deepEqual(concurrent.map(response => response.status).sort(), [201, 409]);
+    for (const who of ["other", "reporter-1", "reporter-2"]) assert.equal((await report("flashcards", who)).status, 201);
+    assert.equal((await request("/discovery/materials/flashcards/study")).status, 200);
+    assert.equal((await report("flashcards", "reporter-3")).status, 201);
+    assert.equal((await request("/discovery/materials/flashcards/study")).status, 404);
+    assert.equal((await request("/discovery/materials/flashcards/study", "admin")).status, 200);
+    assert.equal((await (await request("/discovery/search?q=edited&type=flashcards")).json()).total, 0);
+    assert.equal((await (await request("/discovery/leaderboard?type=flashcards")).json()).total, 0);
+    assert.equal((await request(adminPath)).status, 403);
+    const { reports } = await (await request(adminPath, "admin")).json();
+    assert.equal(reports.length, 6);
+    const profileReport = reports.find((row: { targetType: string }) => row.targetType === "users");
+    const setReport = reports.find((row: { targetType: string }) => row.targetType === "flashcards");
+    const review = (id: string, action: string, who = "admin") => request(`${adminPath}/${id}`, who, { action }, "POST");
+    assert.equal((await review(setReport.id, "dismiss", "viewer")).status, 403);
+    assert.equal((await review(profileReport.id, "unpublish")).status, 400);
+    assert.equal((await review(setReport.id, "dismiss")).status, 200);
+    assert.equal((await request("/discovery/materials/flashcards/study")).status, 200);
+    assert.equal((await report("flashcards")).status, 409);
+    const remaining = (await (await request(adminPath, "admin")).json()).reports.find((row: { targetType: string }) => row.targetType === "flashcards");
+    assert.equal((await review(remaining.id, "unpublish")).status, 200);
+    assert.equal((await request("/discovery/materials/flashcards/study")).status, 404);
+    assert.equal((await request("/discovery/materials/mock/study")).status, 200);
+    assert.equal((await review(profileReport.id, "dismiss")).status, 200);
+    const resolved = await readDb();
+    assert.equal(resolved.reports?.filter(row => row.status === "unpublished").length, 4);
+    assert.equal(resolved.reports?.filter(row => row.status === "open").length, 0);
+    let limited: Response | undefined;
+    for (let index = 0; index < 11; index++) limited = await report("mock", "reporter-3");
+    assert.equal(limited?.status, 429);
   });
 });

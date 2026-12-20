@@ -12,6 +12,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
   const [jumpBackIn, setJumpBackIn] = useState<JumpBackInItem[]>([]);
   const [recents, setRecents] = useState<RecentActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [errorMessage, setErrorMessage] = useState("");
   const [carouselEdges, setCarouselEdges] = useState({ previous: false, next: false });
   const carouselRef = useRef<HTMLDivElement | null>(null);
@@ -46,7 +47,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [retry]);
 
   useEffect(() => {
     const carousel = carouselRef.current;
@@ -82,7 +83,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
           role="alert"
           className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
         >
-          {errorMessage}
+          {errorMessage} <button type="button" onClick={() => setRetry(value => value + 1)} className="min-h-11 px-2 font-semibold underline">Try again</button>
         </div>
       ) : null}
 

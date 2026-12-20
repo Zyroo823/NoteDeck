@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { Bell, Check, ClipboardCheck, Sparkles, TriangleAlert } from "lucide-react";
 import type { NotificationInbox } from "@/src/types/api";
 
@@ -12,7 +13,7 @@ interface NotificationsViewProps {
 }
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-const actionClass = "inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-[#1C2336]";
+const actionClass = "inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-[#1C2336]";
 const icons = { quiz: ClipboardCheck, "generation-saved": Sparkles, "generation-failed": TriangleAlert };
 
 export function NotificationsView({ inbox, error, saving, onRefresh, onMarkRead, onOpenSet, onOpenGenerate }: NotificationsViewProps) {
@@ -35,15 +36,16 @@ export function NotificationsView({ inbox, error, saving, onRefresh, onMarkRead,
       {error && (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
           {error}{" "}
-          {!inbox && <button type="button" onClick={onRefresh} className="ml-1 font-semibold underline">Try again</button>}
+          <button type="button" onClick={onRefresh} className="ml-1 min-h-11 font-semibold underline">Try again</button>
         </div>
       )}
-      {!inbox && !error && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading notifications…</p>}
+      {!inbox && !error && <ListSkeleton label="Loading notifications…" />}
       {inbox?.notifications.length === 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
           <Bell aria-hidden="true" className="mb-3 size-5 text-indigo-600 dark:text-indigo-300" />
           <h2 className="font-semibold">No notifications yet</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Quiz results and AI study activity will appear here.</p>
+          <a href="/library" className="mt-3 inline-flex min-h-11 items-center font-semibold text-sm text-indigo-700 dark:text-indigo-300">Browse your library</a>
         </div>
       )}
       {inbox && inbox.notifications.length > 0 && (

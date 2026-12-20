@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import multer from "multer";
 import { avatarBucketConfigured, avatarFileSchema, avatarImageUrl, avatarObjectName, cleanupAvatar, downloadAvatar, MAX_AVATAR_BYTES, uploadAvatar } from "./server/avatar-storage";
 import path from "node:path";
+import fs from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
@@ -51,6 +52,7 @@ import {
   discoveryCandidates,
   leaderboardCandidates,
   likesStorageReady,
+  publicContentStorageReady,
   avatarStorageReady,
   SESSION_DURATION_MS,
   StoreConflict,
@@ -59,6 +61,8 @@ import {
   createSessionToken,
   hashPassword,
   readDb,
+  readScopedDb,
+  databaseRevision,
   readVideoResults,
   saveVideoResults,
   deleteVideoResults,
@@ -85,7 +89,7 @@ import { TERMS_VERSION } from "./src/lib/legal";
 import { equipCosmetic, purchaseCosmetic, studyProfile, WalletError } from "./server/wallet";
 import { findLearningVideos, youtubeAvailable } from "./server/youtube";
 import { z } from "zod";
-import { changeLike, discoveryQuery, getLeaderboard, kindSchema, leaderboardCutoff, leaderboardQuery, likeIndex, likeInput, materialCount, ownerLikeStates, profileFields, profileMaterials, publicationInput, publicMaterialDetail, searchDiscovery } from "./server/discovery";
+import { changeLike, discoveryQuery, getLeaderboard, kindSchema, leaderboardCutoff, leaderboardQuery, likeIndex, likeInput, materialCount, ownerLikeStates, publicationInput, publicMaterialDetail, publicProfilePage, searchDiscovery, saveInput, savePublicMaterial, targetSchema, targetIdSchema, reportInput, reportPublicContent, reviewInput, openContentReports, reviewContentReport } from "./server/discovery";
 
 const COOKIE_NAME = SESSION_COOKIE;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -155,7 +159,16 @@ const requireAuth = route(async (req: AuthedRequest, res, next) => {
     res.status(401).json({ error: "Please log in to continue." });
     return;
   }
-  const db = await readDb();
+  const originalPath = req.originalUrl.split("?")[0];
+  const chatGroup = originalPath.match(/^\/api\/study-groups\/([^/]+)\/messages\/?$/);
+  const generationJob = originalPath.match(/^\/api\/generate\/([^/]+)\/?$/);
+  let db: DatabaseState;
+  if (req.method !== "GET") db = await readDb();
+  else if (originalPath === "/api/notifications") db = await readScopedDb(token, "notifications");
+  else if (originalPath === "/api/home" || originalPath === "/api/library") db = await readScopedDb(token, originalPath === "/api/home" ? "home" : "library");
+  else if (chatGroup || originalPath === "/api/study-groups/message-notifications") db = await readScopedDb(token, "group", chatGroup ? decodeURIComponent(chatGroup[1]) : undefined);
+  else if (generationJob) db = await readScopedDb(token, "generation", decodeURIComponent(generationJob[1]));
+  else db = await readDb();
   const userId = verifySessionToken(token, db);
   if (!userId) {
     res.clearCookie(COOKIE_NAME, { path: "/" });
@@ -754,6 +767,13 @@ export function createApiApp() {
   app.get("/api/home", requireAuth, (req: AuthedRequest, res) => {
     const { data: db } = openStudyData(req.userId!, req.db!);
     const userId = req.userId!;
+    const cardCounts = new Map<string, number>();
+    for (const card of db.cards) cardCounts.set(card.setId, (cardCounts.get(card.setId) ?? 0) + 1);
+    const latestAttempts = new Map<string, typeof db.quizAttempts[number]>();
+    for (const attempt of db.quizAttempts) {
+      const previous = latestAttempts.get(attempt.setId);
+      if (!previous || Date.parse(attempt.createdAt) > Date.parse(previous.createdAt)) latestAttempts.set(attempt.setId, attempt);
+    }
 
     const userSets = db.studySets
       .filter((s) => s.userId === userId)
@@ -764,10 +784,8 @@ export function createApiApp() {
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
     const jumpBackIn = userSets.slice(0, 6).map((set) => {
-      const cardCount = db.cards.filter((c) => c.setId === set.id).length;
-      const latestAttempt = db.quizAttempts
-        .filter((a) => a.userId === userId && a.setId === set.id)
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+      const cardCount = cardCounts.get(set.id) ?? 0;
+      const latestAttempt = latestAttempts.get(set.id);
 
       const lastScorePct = latestAttempt
         ? Math.round((latestAttempt.score / latestAttempt.total) * 100)
@@ -789,7 +807,7 @@ export function createApiApp() {
         kind: "set" as const,
         id: s.id,
         title: s.title,
-        cardCount: db.cards.filter((c) => c.setId === s.id).length,
+        cardCount: cardCounts.get(s.id) ?? 0,
         updatedAt: s.updatedAt,
       })),
       ...userGuides.map((g) => ({
@@ -811,24 +829,31 @@ export function createApiApp() {
     const userId = req.userId!;
     const likes = likeIndex(req.db!, userId);
     const q = cleanPlainText(typeof req.query.q === "string" ? req.query.q : "").toLowerCase();
+    const cardsBySet = new Map<string, typeof db.cards>();
+    for (const card of db.cards) {
+      const cards = cardsBySet.get(card.setId) ?? [];
+      cards.push(card);
+      cardsBySet.set(card.setId, cards);
+    }
 
     const sets = db.studySets
       .filter((s) => s.userId === userId && (!q || s.title.toLowerCase().includes(q)))
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
       .map((set) => {
-        const cards = db.cards.filter(card => card.setId === set.id);
+        const cards = cardsBySet.get(set.id) ?? [];
         return {
           id: set.id,
           folderId: set.folderId ?? null,
           title: set.title,
+          savedFrom: set.savedFrom,
           sourceType: set.sourceType,
           cardCount: cards.length,
           canMatch: canPlayMatch(cards),
           sprintEligibility: prepareSprintSet(cards).eligibility,
-          canStartTest: practiceCards(cards).length > 0,
+          canStartTest: practiceCards(cards).length > 0 || (set.savedFrom?.kind === "practice" && hasCurrentQuizBank(set, "test")),
           practiceQuestionCount: materialCount(req.db!, set, "practice"),
           mockQuestionCount: materialCount(req.db!, set, "mock"),
-          publicLikes: ownerLikeStates(req.db!, set, likes),
+          publicLikes: ownerLikeStates(req.db!, set, likes, cards.length),
           canMockTest: Boolean(set.mockTest?.length || set.mockTestVariants?.identification || set.mockTestVariants?.situational || set.studySource?.text.trim() ||
             cards.some(card => card.term.trim() && card.definition.trim())),
           createdAt: set.createdAt,
@@ -956,7 +981,7 @@ export function createApiApp() {
     return studyGroupsForUser(req.db!, req.userId!).find(({ id }) => id === req.params.id);
   }
 
-  async function writeGroupChange<T>(req: AuthedRequest, change: (db: DatabaseState) => { changed: boolean; value: T }) {
+  async function writeRetriedChange<T>(req: AuthedRequest, change: (db: DatabaseState) => { changed: boolean; value: T }) {
     let db = req.db!;
     for (let pass = 0; ; pass++) {
       const { changed, value } = change(db);
@@ -974,7 +999,7 @@ export function createApiApp() {
   }
 
   function settleMemberGroupMocks(req: AuthedRequest) {
-    return writeGroupChange(req, db => {
+    return writeRetriedChange(req, db => {
       let changed = false;
       const now = Date.now();
       for (const group of studyGroupsForUser(db, req.userId!)) {
@@ -1005,7 +1030,7 @@ export function createApiApp() {
             .catch(error => quizGenerationFailure(error, "mock"));
           prepared = { source, questions };
         }
-        const round = await writeGroupChange(req, db => {
+        const round = await writeRetriedChange(req, db => {
           const group = studyGroupsForUser(db, userId).find(entry => entry.id === req.params.id);
           if (!group) throw new AssessmentError(404, "Study group not found.");
           const now = Date.now();
@@ -1058,7 +1083,7 @@ export function createApiApp() {
         if (!parsed.success) throw new AssessmentError(400, "Choose a pin action.");
         input = { action, ...parsed.data };
       }
-      const page = await writeGroupChange(req, db => {
+      const page = await writeRetriedChange(req, db => {
         const group = studyGroupsForUser(db, userId).find(entry => entry.id === req.params.id);
         if (!group) throw new AssessmentError(404, "Study group not found.");
         let changed = false;
@@ -1080,6 +1105,11 @@ export function createApiApp() {
         }
         return { changed, value: groupMessages(db, group, userId, query.data.before, query.data.from) };
       });
+      if (action === "read") {
+        const etag = `"${crypto.createHash("sha256").update(JSON.stringify(page)).digest("base64url")}"`;
+        res.set("ETag", etag);
+        if (req.get("If-None-Match") === etag) { res.status(304).end(); return; }
+      }
       if (action === "typing") res.status(204).end();
       else res.json(page);
     });
@@ -1119,7 +1149,7 @@ export function createApiApp() {
       throw new AssessmentError(400, "Choose a moderation action.");
     }
     const { action } = parsed.data;
-    const reports = await writeGroupChange(req, db => {
+    const reports = await writeRetriedChange(req, db => {
       if (db.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
       const group = db.studyGroups?.find(entry => entry.id === req.params.id);
       const message = group?.messages?.find(entry => entry.id === req.params.messageId);
@@ -1265,6 +1295,42 @@ export function createApiApp() {
   }));
 
   const discoveryLimit = rateLimit("discovery", 120, "Too many searches. Try again in a minute.", (req: AuthedRequest) => req.userId!);
+  const saveLimit = rateLimit("public-saves", 20, "Too many saves. Try again in a minute.", (req: AuthedRequest) => req.userId!);
+  const reportLimit = rateLimit("public-reports", 10, "Too many reports. Try again in a minute.", (req: AuthedRequest) => req.userId!);
+  app.post("/api/discovery/materials/:kind/:id/save", requireAuth, saveLimit, route(async (req: AuthedRequest, res) => {
+    const kind = kindSchema.safeParse(req.params.kind);
+    const id = targetIdSchema.safeParse(req.params.id);
+    if (!kind.success || !id.success || !saveInput.safeParse(req.body ?? {}).success) throw new AssessmentError(400, "Choose valid published material.");
+    if (!publicContentStorageReady()) throw new AssessmentError(503, "Saving public material is temporarily unavailable.");
+    const result = await writeRetriedChange(req, db => savePublicMaterial(db, req.userId!, kind.data, id.data));
+    res.set("Cache-Control", "private, no-store").json(result);
+  }));
+  app.post("/api/discovery/reports/:kind/:id", requireAuth, reportLimit, route(async (req: AuthedRequest, res) => {
+    const kind = targetSchema.safeParse(req.params.kind);
+    const id = targetIdSchema.safeParse(req.params.id);
+    const input = reportInput.safeParse(req.body);
+    if (!kind.success || !id.success || !input.success) throw new AssessmentError(400, "Choose a valid reason and enter a note of up to 1,000 characters.");
+    if (!publicContentStorageReady()) throw new AssessmentError(503, "Reporting is temporarily unavailable.");
+    const result = await writeRetriedChange(req, db => reportPublicContent(db, req.userId!, kind.data, id.data, input.data));
+    res.status(201).set("Cache-Control", "private, no-store").json(result);
+  }));
+  const publicReportsPath = "/api/admin/public-content-reports";
+  app.get(publicReportsPath, requireAuth, route((req: AuthedRequest, res) => {
+    if (req.db!.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
+    res.set("Cache-Control", "private, no-store").json({ reports: openContentReports(req.db!) });
+  }));
+  app.post(`${publicReportsPath}/:id`, requireAuth,
+    rateLimit("public-report-review", 30, "Too many reviews. Try again in a minute.", (req: AuthedRequest) => req.userId!),
+    route(async (req: AuthedRequest, res) => {
+      if (req.db!.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
+      const input = reviewInput.safeParse(req.body);
+      if (!input.success || !targetIdSchema.safeParse(req.params.id).success) throw new AssessmentError(400, "Choose a valid moderation action.");
+      const reports = await writeRetriedChange(req, db => {
+        if (db.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
+        return reviewContentReport(db, req.params.id, input.data.action);
+      });
+      res.set("Cache-Control", "private, no-store").json({ reports });
+    }));
   app.patch("/api/discovery/materials/:kind/:id/like", requireAuth,
     rateLimit("public-likes", 30, "Too many like changes. Try again in a minute.", (req: AuthedRequest) => req.userId!),
     route(async (req: AuthedRequest, res) => {
@@ -1286,12 +1352,22 @@ export function createApiApp() {
         }
       }
     }));
+  const leaderboardCache = new Map<string, { expires: number; value: ReturnType<typeof getLeaderboard> }>();
   app.get("/api/discovery/leaderboard", requireAuth, discoveryLimit, route(async (req: AuthedRequest, res) => {
     const parsed = leaderboardQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: "Choose a valid leaderboard filter." });
     const cutoff = leaderboardCutoff(parsed.data.period);
+    const revision = databaseRevision(req.db!);
+    const key = revision === undefined ? undefined : JSON.stringify([revision, req.userId, parsed.data, cutoff]);
+    const cached = key && leaderboardCache.get(key);
+    if (cached && cached.expires > Date.now()) return res.set("Cache-Control", "private, no-store").json(cached.value);
     const candidates = await leaderboardCandidates(cutoff);
-    return res.set("Cache-Control", "private, no-store").json(getLeaderboard(req.db!, req.userId!, parsed.data, candidates, cutoff));
+    const value = getLeaderboard(req.db!, req.userId!, parsed.data, candidates, cutoff);
+    if (key) {
+      if (leaderboardCache.size >= 200) leaderboardCache.delete(leaderboardCache.keys().next().value!);
+      leaderboardCache.set(key, { expires: Date.now() + 60_000, value });
+    }
+    return res.set("Cache-Control", "private, no-store").json(value);
   }));
   app.get("/api/discovery/search", requireAuth, discoveryLimit, route(async (req: AuthedRequest, res) => {
     const parsed = discoveryQuery.safeParse(req.query);
@@ -1308,7 +1384,7 @@ export function createApiApp() {
   app.get("/api/discovery/users/:id", requireAuth, discoveryLimit, route(async (req: AuthedRequest, res) => {
     const owner = req.db!.users.find(user => user.id === req.params.id && !user.suspended);
     if (!owner) return res.status(404).json({ error: "Profile is unavailable." });
-    return res.set("Cache-Control", "private, no-store").json({ profile: profileFields(owner), materials: profileMaterials(req.db!, owner, req.userId!) });
+    return res.set("Cache-Control", "private, no-store").json(publicProfilePage(req.db!, owner, req.userId!));
   }));
   app.get("/api/discovery/users/:id/avatar", requireAuth, route(async (req: AuthedRequest, res) => {
     const owner = req.db!.users.find(user => user.id === req.params.id && !user.suspended);
@@ -1385,7 +1461,7 @@ export function createApiApp() {
       });
 
     res.json({
-      set: { ...publicStudySet(set), identificationTermCount: identificationTermCount(set, cards), publicLikes: ownerLikeStates(req.db!, set) },
+      set: { ...publicStudySet(set), practiceQuestionCount: materialCount(req.db!, set, "practice"), identificationTermCount: identificationTermCount(set, cards), publicLikes: ownerLikeStates(req.db!, set) },
       creatorName: owner?.name ?? "You",
       cards,
       linkedGuideId: linkedGuide?.id ?? null,
@@ -2071,12 +2147,28 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), "dist");
-    app.use(express.static(distDir));
+    // Vite content hashes allow immutable caching and build-time compression.
+    app.get(/^\/assets\/([\w.-]+-[\w-]+\.(?:js|css))$/, (req, res, next) => {
+      const asset = req.params[0];
+      const file = path.join(distDir, "assets", asset);
+      res.vary("Accept-Encoding");
+      const encodings = ["br", "gzip"].filter(encoding => fs.existsSync(`${file}.${encoding === "br" ? "br" : "gz"}`));
+      const encoding = req.acceptsEncodings(...encodings, "identity");
+      if (encoding !== "br" && encoding !== "gzip") return next();
+      res.type(asset.endsWith(".js") ? "application/javascript" : "text/css");
+      res.set("Content-Encoding", encoding);
+      res.set("Cache-Control", "public, max-age=31536000, immutable");
+      res.sendFile(`${file}.${encoding === "br" ? "br" : "gz"}`);
+    });
+    app.use(express.static(distDir, { setHeaders(res, file) {
+      if (file.startsWith(path.join(distDir, "assets") + path.sep) && /-[\w-]+\.(?:js|css)$/.test(file))
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    } }));
     app.use("/api", (_req, res) => {
       res.status(404).json({ error: "API route not found." });
     });
     app.get("*", (_req, res) => {
-      const knownPage = /^\/(?:$|login\/?$|signup\/?$|privacy\/?$|terms\/?$|cookies\/?$|library\/?$|practice-test\/?$|games\/?$|mock-test\/?$|profile\/?$|settings\/?$|help\/?$|notifications\/?$|admin\/?$|study-groups(?:\/[^/]+)?\/?$|sets\/new\/?$|sets\/[^/]+(?:\/(?:edit|match|sprint))?\/?$|guides\/[^/]+\/?$|folders\/[^/]+\/?$)/.test(_req.path);
+      const knownPage = /^\/(?:$|login\/?$|signup\/?$|privacy\/?$|terms\/?$|cookies\/?$|library\/?$|practice-test\/?$|games\/?$|mock-test\/?$|discover\/(?:users|flashcards|practice|mock)\/[^/]+\/?$|profile\/?$|settings\/?$|help\/?$|notifications\/?$|admin\/?$|study-groups(?:\/[^/]+)?\/?$|sets\/new\/?$|sets\/[^/]+(?:\/(?:edit|match|sprint))?\/?$|guides\/[^/]+\/?$|folders\/[^/]+\/?$)/.test(_req.path);
       res.status(knownPage ? 200 : 404).sendFile(path.join(distDir, "index.html"));
     });
   }

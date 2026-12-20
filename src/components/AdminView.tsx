@@ -1,6 +1,8 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Pencil, Search } from "lucide-react";
 import { GroupChatReports } from "./GroupChatReports";
+import { PublicContentReports } from "./PublicContentReports";
 
 interface ManagedUser {
   id: string;
@@ -166,7 +168,7 @@ export function AdminView({ currentUserId }: { currentUserId: string }) {
         </h1>
       </header>
 
-      <div className="order-last min-w-0 xl:order-none"><GroupChatReports /></div>
+      <div className="order-last min-w-0 space-y-4 xl:order-none"><PublicContentReports /><GroupChatReports /></div>
 
       <div className={`grid gap-4 lg:grid-cols-[2fr_1fr] ${panel}`}>
         <label className="grid min-w-0 gap-1.5">
@@ -188,11 +190,11 @@ export function AdminView({ currentUserId }: { currentUserId: string }) {
         </label>
       </div>
 
-      {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error} <button type="button" className="min-h-11 px-2 font-semibold underline" onClick={() => { setError(""); setLoading(true); loadUsers().catch(err => setError(err.message)).finally(() => setLoading(false)); }}>Try again</button></p> }
       {notice && <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{notice}</p>}
 
       {loading ? (
-        <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading accounts…</p>
+        <ListSkeleton label="Loading accounts…" />
       ) : visibleUsers.length > 0 ? (
         <div className={panel}>
           <div role="group" aria-label="Sort users"

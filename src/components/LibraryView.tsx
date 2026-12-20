@@ -1,8 +1,10 @@
+import { notify } from "@/src/components/UiFeedback";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { FileText, Layers, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { PracticeTestView } from "@/src/components/PracticeTestView";
 import type { LibraryGuideSummary, LibrarySetSummary } from "@/src/types/api";
+import { assessmentPath } from "../lib/assessmentRoutes";
 
 const libraryTabs = [
   { value: "all", label: "All" },
@@ -32,6 +34,7 @@ export function LibraryView({
   const [sets, setSets] = useState<LibrarySetSummary[]>([]);
   const [guides, setGuides] = useState<LibraryGuideSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [errorMessage, setErrorMessage] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{
     kind: "set" | "guide";
@@ -47,6 +50,7 @@ export function LibraryView({
   useEffect(() => {
     if (!browseLibrary) return;
     let active = true;
+    const controller = new AbortController();
     async function loadLibrary() {
       setLoading(true);
       setErrorMessage("");
@@ -54,7 +58,7 @@ export function LibraryView({
         const endpoint = query.trim()
           ? `/api/library?q=${encodeURIComponent(query.trim())}`
           : "/api/library";
-        const res = await fetch(endpoint);
+        const res = await fetch(endpoint, { signal: controller.signal });
         const data = (await res.json()) as {
           sets?: LibrarySetSummary[];
           guides?: LibraryGuideSummary[];
@@ -74,11 +78,13 @@ export function LibraryView({
         if (active) setLoading(false);
       }
     }
-    void loadLibrary();
+    const timer = window.setTimeout(loadLibrary, query.trim() ? 300 : 0);
     return () => {
       active = false;
+      controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [browseLibrary, query]);
+  }, [browseLibrary, query, retry]);
 
   function selectTab(tab: LibraryTab) {
     if (tab === activeTab) return;
@@ -115,6 +121,7 @@ export function LibraryView({
         setErrorMessage(data.error ?? "Failed to delete item.");
         return;
       }
+      notify("Study item deleted.");
       if (deleteTarget.kind === "set") {
         setSets((prev) => prev.filter((item) => item.id !== deleteTarget.id));
       } else {
@@ -130,14 +137,14 @@ export function LibraryView({
 
   const showSets = activeTab === "all" || activeTab === "sets";
   const showGuides = activeTab === "all" || activeTab === "guides";
-  const visibleSets = showSets ? sets : [];
+  const visibleSets = showSets ? sets.filter(set => activeTab !== "sets" || !set.savedFrom || set.savedFrom.kind === "flashcards") : [];
   const visibleGuides = showGuides ? guides : [];
   const isEmpty = !loading && visibleSets.length === 0 && visibleGuides.length === 0;
   const panel = { role: "tabpanel", id: "library-panel", "aria-labelledby": `library-tab-${activeTab}`, tabIndex: 0 } as const;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Your library</h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
@@ -145,7 +152,7 @@ export function LibraryView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col items-start gap-2 min-[420px]:flex-row min-[420px]:flex-wrap min-[420px]:items-center">
           <button
             type="button"
             onClick={onOpenGenerate}
@@ -209,18 +216,18 @@ export function LibraryView({
           role="alert"
           className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
         >
-          {errorMessage}
+          {errorMessage} <button type="button" className="min-h-11 px-2 font-semibold underline" onClick={() => setRetry(value => value + 1)}>Try again</button>
         </div>
       ) : null}
 
       {browseLibrary && (loading ? (
         <div {...panel} className="grid gap-4 sm:grid-cols-2">
-          <div className="h-28 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-          <div className="h-28 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-          <div className="h-28 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-          <div className="h-28 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
+          <div className="h-28 motion-safe:animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
+          <div className="h-28 motion-safe:animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
+          <div className="hidden h-28 motion-safe:animate-pulse rounded-2xl bg-slate-200 sm:block dark:bg-[#141926]" />
+          <div className="hidden h-28 motion-safe:animate-pulse rounded-2xl bg-slate-200 sm:block dark:bg-[#141926]" />
         </div>
-      ) : isEmpty ? (
+      ) : errorMessage && isEmpty ? null : isEmpty ? (
         <div {...panel} className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-800 dark:bg-[#141926]">
           <Layers className="mx-auto h-8 w-8 text-slate-500" />
           <h2 className="mt-3 text-lg font-semibold">No matching items found</h2>
@@ -245,7 +252,7 @@ export function LibraryView({
           {visibleSets.length > 0 ? (
             <section className="space-y-3">
               <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">
-                Flashcard sets (<span className="font-mono-nums">{visibleSets.length}</span>)
+                {visibleSets.some(set => set.savedFrom && set.savedFrom.kind !== "flashcards") ? "Study sets" : "Flashcard sets"} (<span className="font-mono-nums">{visibleSets.length}</span>)
               </h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {visibleSets.map((item) => (
@@ -255,7 +262,7 @@ export function LibraryView({
                   >
                     <button
                       type="button"
-                      onClick={() => onNavigate(`/sets/${item.id}`)}
+                      onClick={() => onNavigate(assessmentPath(item.id, item.savedFrom?.kind === "practice" ? "test" : item.savedFrom?.kind === "mock" ? "mock" : undefined))}
                       className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA]"
                     >
                       <h3 className="line-clamp-2 wrap-anywhere text-base font-bold text-slate-900 dark:text-white">
@@ -263,21 +270,21 @@ export function LibraryView({
                       </h3>
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
                         <Layers className="h-3.5 w-3.5 text-[#5B6CFA]" />
-                        <span className="font-mono-nums">{item.cardCount} cards</span>
+                        <span className="font-mono-nums">{item.savedFrom?.kind === "mock" ? `${item.mockQuestionCount} mock questions` : item.savedFrom?.kind === "practice" ? `${item.practiceQuestionCount} practice questions` : `${item.cardCount} cards`}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{item.sourceType === "ai" ? "AI generated" : "Manual"}</span>
+                        <span className="wrap-anywhere">{item.savedFrom ? `Saved from ${item.savedFrom.ownerName}` : item.sourceType === "ai" ? "AI generated" : "Manual"}</span>
                       </div>
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
-                      <button
+                      {(!item.savedFrom || item.savedFrom.kind === "flashcards") && <button
                         type="button"
                         onClick={() => onNavigate(`/sets/${item.id}/edit`)}
                         aria-label={`Edit "${item.title}"`}
                         className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-[#1C2336] dark:hover:text-white"
                       >
                         <Pencil className="h-4 w-4" />
-                      </button>
+                      </button>}
                       <button
                         type="button"
                         onClick={() =>

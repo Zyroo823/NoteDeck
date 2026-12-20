@@ -172,7 +172,7 @@ export function NotFoundPage({ onHome }: { onHome: () => void }) {
         This link may be outdated, or the page may have moved.
       </p>
       <button type="button" onClick={onHome}
-        className="inline-flex items-center gap-2 rounded-xl bg-[#494bd2] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#4B5CE8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
+        className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#494bd2] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#4B5CE8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
         <ArrowLeft aria-hidden="true" className="size-4" /> Go home
       </button>
     </main>

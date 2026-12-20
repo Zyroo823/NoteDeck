@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, ChevronRight, Search, X } from "lucide-react";
 import type { AuthUser, LibraryGuideSummary, LibrarySetSummary } from "../types/api";
@@ -60,13 +61,13 @@ export function LibrarySearch({ initialQuery, onNavigate, user, onClose }: {
       const owner = { id: user.id, name: user.name, avatarId: user.avatarId, frameId: user.frameId, avatarUrl: user.avatarUrl };
       const items = [
         ...sets.flatMap(set => [
-          { key: `own:sets:${set.id}`, title: set.title, kind: "flashcards" as const, owner, updatedAt: set.updatedAt,
-            detail: countLabel(set.cardCount, "card"), path: assessmentPath(set.id),
-            like: set.publicLikes?.flashcards ? { id: set.id, kind: "flashcards" as const, state: set.publicLikes.flashcards } : undefined },
+          ...(!set.savedFrom || set.savedFrom.kind === "flashcards" || set.cardCount ? [{ key: `own:sets:${set.id}`, title: set.title, kind: "flashcards" as const, owner, updatedAt: set.updatedAt,
+            detail: countLabel(set.cardCount, "card") + (set.savedFrom ? ` · Saved from ${set.savedFrom.ownerName}` : ""), path: assessmentPath(set.id),
+            like: set.publicLikes?.flashcards ? { id: set.id, kind: "flashcards" as const, state: set.publicLikes.flashcards } : undefined }] : []),
           ...(["practice", "mock"] as const).flatMap(kind => {
             const count = kind === "practice" ? set.practiceQuestionCount : set.mockQuestionCount;
             return count ? [{ key: `own:${kind}:${set.id}`, title: set.title, kind, owner, updatedAt: set.updatedAt,
-              detail: countLabel(count, "question"), path: assessmentPath(set.id, kind === "practice" ? "test" : "mock"),
+              detail: countLabel(count, "question") + (set.savedFrom ? ` · Saved from ${set.savedFrom.ownerName}` : ""), path: assessmentPath(set.id, kind === "practice" ? "test" : "mock"),
               like: set.publicLikes?.[kind] ? { id: set.id, kind, state: set.publicLikes[kind] } : undefined }] : [];
           }),
         ]),
@@ -194,7 +195,7 @@ export function LibrarySearch({ initialQuery, onNavigate, user, onClose }: {
           </section>)}
         </div>
         {own.length > 24 && <button type="button" onClick={openLibrary} className="min-h-11 w-full text-sm font-semibold text-indigo-700 dark:text-indigo-300">View all in library</button>}
-        {loading || (!library && !libraryError) ? <p role="status" className="p-3 text-sm text-slate-600 dark:text-slate-400">Searching…</p> :
+        {loading || (!library && !libraryError) ? <ListSkeleton label="Searching…" /> :
           !rows.length && !error && !libraryError && <p role="status" className="p-5 text-center text-sm text-slate-600 dark:text-slate-400">{term ? "No matches found. Try a different search." : "Search by title, tag or display name."}</p>}
         {(error || libraryError) && <p role="alert" className="p-3 text-sm text-red-700 dark:text-red-300">Some results could not load. <button type="button" onClick={() => setRetry(value => value + 1)} className="font-semibold underline">Try again</button></p>}
         {!loading && !error && total > results.length && global && <button type="button" onClick={() => setOffset(results.length)} className="min-h-11 w-full rounded-xl text-sm font-semibold text-indigo-700 hover:bg-slate-100 dark:text-indigo-300 dark:hover:bg-[#1C2336]">Load more public results</button>}

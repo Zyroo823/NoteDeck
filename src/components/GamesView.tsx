@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { sprintEligibilityMessage } from "../lib/sprint/eligibility";
@@ -32,7 +33,7 @@ function GameSetPicker({ game, onNavigate }: { game: "sprint" | "match"; onNavig
       ? "Study Sprint needs at least three playable term and definition pairs."
       : "Match needs at least three cards with distinct terms and definitions."}</p>
     {error ? <div className="space-y-3"><p role="alert">{error}</p><button className={button} onClick={() => error.startsWith("Sign in") ? window.location.reload() : setRetry(retry + 1)}>{error.startsWith("Sign in") ? "Sign in again" : "Try again"}</button></div>
-      : !sets ? <p role="status">Loading study sets…</p>
+      : !sets ? <ListSkeleton label="Loading study sets…" />
       : !sets.length ? <div className="space-y-3"><p>You haven’t saved a study set yet.</p><button className={button} onClick={() => onNavigate("/sets/new")}>Create a study set</button></div>
       : <ul className={panel + " divide-y divide-slate-200 dark:divide-slate-800"}>{sets.map(set => {
         const path = "/sets/" + encodeURIComponent(set.id);

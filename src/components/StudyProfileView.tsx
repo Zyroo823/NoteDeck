@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { ProfileArtwork } from "./ProfileArtwork";
@@ -92,7 +93,7 @@ export function StudyProfileView({ user, onUserUpdated, onAppearanceChange }: {
     {error ? <div className="space-y-2">
       <p role="alert">{error}</p>
       <button type="button" className={button} onClick={() => { setError(""); setRetry(count => count + 1); }}>Try again</button>
-    </div> : <p role="status" className={muted}>Loading your profile…</p>}
+    </div> : <ListSkeleton label="Loading your profile…" />}
   </section>;
 
   const { wallet, equipped, name } = profile;

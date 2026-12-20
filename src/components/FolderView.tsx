@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useEffect, useState, type FormEvent } from "react";
 import { FileText, Folder, Layers, Pencil, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
@@ -186,7 +187,7 @@ export function FolderView({ folder, onNavigate, onSaved, onDeleted }: FolderVie
           {loadError ? (
             <p role="alert" className="text-sm text-red-700 dark:text-red-300">{loadError}</p>
           ) : items === null ? (
-            <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading study items…</p>
+            <ListSkeleton label="Loading study items…" />
           ) : (
             <>
               {contents.length ? (

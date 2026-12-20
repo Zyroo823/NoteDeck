@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useEffect, useState } from "react";
 import { Flag, RefreshCw } from "lucide-react";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -49,7 +50,7 @@ export function GroupChatReports() {
       <button type="button" className={secondary} disabled={busy} onClick={() => setRefresh(value => value + 1)}><RefreshCw className="size-4" aria-hidden="true" /> Refresh reports</button>
     </div>
     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-    {!reports && !error && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading reports…</p>}
+    {!reports && !error && <ListSkeleton label="Loading reports…" />}
     {reports?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">No messages awaiting review.</p>}
     {reports?.map(report => <article key={report.messageId} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400"><span>{publicText(report.groupName)} · {publicText(report.senderName)}</span><span>{report.reportCount} {report.reportCount === 1 ? "report" : "reports"} · <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString()}</time></span></div>

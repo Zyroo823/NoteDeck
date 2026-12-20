@@ -27,7 +27,7 @@ export function ProfileAvatar({ name, avatarId, frameId, avatarUrl, className }:
   const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "N";
   return <span aria-hidden="true" className={`cosmetic-portrait shrink-0 ${className}`} data-frame={frame}>
     <span className={`cosmetic-face grid size-full place-items-center rounded-full font-bold ${avatarStyles.get(avatar) ?? ""}`} data-avatar={avatar}>
-      {avatarUrl && failedUrl !== avatarUrl ? <img src={avatarUrl} alt="" className="size-full rounded-[inherit] object-cover" onError={() => setFailedUrl(avatarUrl)} /> : monogram ? <svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true">
+      {avatarUrl && failedUrl !== avatarUrl ? <img src={avatarUrl} alt="" loading="lazy" decoding="async" width={128} height={128} className="size-full rounded-[inherit] object-cover" onError={() => setFailedUrl(avatarUrl)} /> : monogram ? <svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true">
         {monogram}
         <text x={avatar === "caret" ? 17 : 20} y="21" dominantBaseline="central" textAnchor="middle" fill="currentColor" fontSize="22">{initial}</text>
       </svg> : avatar === "graph" ? <svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true">

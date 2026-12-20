@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { assessmentStyles, FocusedMockTestView } from "./AssessmentViews";
 import { MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, type MockTestType } from "@/src/lib/quizFormat";
@@ -127,7 +128,7 @@ function GroupMockPlay({ url, roundId, act, busy }: {
   if (!questions) return error ? <div role="alert" className="text-sm">
     <p>{error}</p>
     <button type="button" className={secondary} onClick={() => setRetry(value => value + 1)}>Retry loading questions</button>
-  </div> : <p role="status" className={`text-sm ${muted}`}>Loading questions…</p>;
+  </div> : <ListSkeleton label="Loading questions…" />;
 
   return <div className="space-y-3">
     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
@@ -145,7 +146,7 @@ function GroupMockPlay({ url, roundId, act, busy }: {
   </div>;
 }
 
-export function GroupMockPanel({ url, isOwner }: { url: string; isOwner: boolean }) {
+export function GroupMockPanel({ url, isOwner, active }: { url: string; isOwner: boolean; active: boolean }) {
   const [round, setRound] = useState<GroupMockView | null>();
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
@@ -155,11 +156,12 @@ export function GroupMockPanel({ url, isOwner }: { url: string; isOwner: boolean
   const pollRevision = useRef(0);
 
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     const { signal } = controller;
     let fetching = false;
     async function refresh() {
-      if (activeMutation.current || fetching) return;
+      if (activeMutation.current || fetching || document.hidden) return;
       const revision = pollRevision.current;
       fetching = true;
       try {
@@ -176,12 +178,15 @@ export function GroupMockPanel({ url, isOwner }: { url: string; isOwner: boolean
     }
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearInterval(timer);
       controller.abort();
-      activeMutation.current?.abort();
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [url]);
+  }, [url, active]);
+
+  useEffect(() => () => activeMutation.current?.abort(), [url]);
 
   useEffect(() => {
     if (round?.status === "closed") window.dispatchEvent(new Event("study-wallet-updated"));
@@ -214,7 +219,7 @@ export function GroupMockPanel({ url, isOwner }: { url: string; isOwner: boolean
   return <section aria-label="Group Mock Test" className={`${panel} space-y-4`}>
     <h2 className="text-lg font-semibold">Group Mock Test</h2>
     {(error || pollError) && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error || pollError}</p>}
-    {round === undefined && !pollError && <p role="status" className={`text-sm ${muted}`}>Loading group Mock Test…</p>}
+    {round === undefined && !pollError && <ListSkeleton label="Loading group Mock Test…" />}
     {setup && (!round || round.status === "closed") ? <GroupMockSetup create={act} cancel={() => setSetup(false)} busy={busy} /> : <>
       {round === null && <p className={`text-sm ${muted}`}>{isOwner ? "Open a lobby to invite members to a timed quiz." : "The group owner can open a lobby for everyone to join."}</p>}
       {round && <>

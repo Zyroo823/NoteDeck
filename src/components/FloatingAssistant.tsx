@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ArrowUp, BookOpen, MessageCircle, Minus, Sparkles, Trash2, X } from "lucide-react";
 import { ASSISTANT_HISTORY_TURNS, MAX_ASSISTANT_QUESTION, materialFromPath, type AssistantMaterial, type AssistantTurn } from "@/src/chatbot/assistant";
 import { answerGuestFaq, assistantFaq, studyPointsFaq } from "@/src/chatbot/knowledge";
 import { AssistantLauncherContext } from "@/src/chatbot/launcher";
-import { StudyChatMarkdown } from "@/src/components/StudyChatMarkdown";
+const StudyChatMarkdown = lazy(() => import("@/src/components/StudyChatMarkdown").then(module => ({ default: module.StudyChatMarkdown })));
 
 const SESSION_KEY = "notedeck-assistant-open";
 const LAUNCH_LABEL = "Ask NoteDeck Assistant";
@@ -303,7 +303,7 @@ function AssistantConversation({ open, signedIn, material, showStudyPointsPrompt
               <UserBubble question={question} />
               <div className="mr-6 rounded-2xl rounded-tl-md bg-slate-100 px-3 py-2.5 text-sm break-words dark:bg-[#1C2336]">
                 <span className="sr-only">Assistant: </span>
-                <StudyChatMarkdown text={answer} allowLinks={false} />
+                <Suspense fallback={<p className="whitespace-pre-wrap">{answer}</p>}><StudyChatMarkdown text={answer} allowLinks={false} /></Suspense>
               </div>
             </div>
           ))}

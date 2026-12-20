@@ -57,9 +57,12 @@ export function GroupMessageNotifications({ activeGroupId, reduceMotion, onOpenC
   useEffect(() => {
     const controller = new AbortController();
     let fetching = false;
+    let idle = false;
+    let lastRequest = 0;
     async function refresh() {
       if (fetching || document.hidden) return;
       fetching = true;
+      lastRequest = Date.now();
       const viewingAtStart = activeGroup.current;
       try {
         const query = cursor.current ? `?cursor=${encodeURIComponent(JSON.stringify(cursor.current))}` : "";
@@ -70,8 +73,12 @@ export function GroupMessageNotifications({ activeGroupId, reduceMotion, onOpenC
         const page = await response.json() as GroupMessageNotificationPage;
         if (controller.signal.aborted) return;
         cursor.current = page.cursor;
-        setQueue(current => [...current, ...page.notifications.filter(message => message.groupId !== viewingAtStart)].filter(message =>
-          message.groupId !== activeGroup.current && Object.hasOwn(page.cursor, message.groupId)));
+        idle = page.notifications.length === 0;
+        setQueue(current => {
+          const next = [...current, ...page.notifications.filter(message => message.groupId !== viewingAtStart)].filter(message =>
+            message.groupId !== activeGroup.current && Object.hasOwn(page.cursor, message.groupId));
+          return next.length === current.length && next.every((message, index) => message === current[index]) ? current : next;
+        });
       } catch {
         // Keep the last successful cursor for the next poll.
       } finally {
@@ -79,7 +86,9 @@ export function GroupMessageNotifications({ activeGroupId, reduceMotion, onOpenC
       }
     }
     void refresh();
-    const interval = window.setInterval(refresh, 5_000);
+    const interval = window.setInterval(() => {
+      if (!idle || Date.now() - lastRequest >= 9_500) void refresh();
+    }, 5_000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       controller.abort();
@@ -102,7 +111,7 @@ export function GroupMessageNotifications({ activeGroupId, reduceMotion, onOpenC
   return <ul aria-label="New group messages" aria-live="polite" aria-relevant="additions" className="pointer-events-none fixed inset-x-3 top-[max(.75rem,env(safe-area-inset-top,0px))] z-40 mx-auto flex max-h-[calc(100dvh-var(--mobile-nav-content-height,4.5rem)-env(safe-area-inset-bottom,0px)-env(safe-area-inset-top,0px)-1.5rem)] max-w-sm flex-col gap-2 overflow-y-auto p-1 md:inset-x-auto md:top-auto md:right-4 md:bottom-20 md:mx-0 md:max-h-[calc(100dvh-6rem)] md:w-88">
     <AnimatePresence mode="popLayout">
       {queue.slice(0, 3).map(message => <motion.li key={notificationKey(message)}
-        layout={!reduceMotion} initial={reduceMotion ? false : { opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
+        initial={reduceMotion ? false : { opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
         exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12 }} transition={{ duration: reduceMotion ? 0 : 0.2 }}
         className="pointer-events-auto min-w-0 shrink-0">
         <MessageToast message={message} onDismiss={dismiss} onOpen={open} />

@@ -60,9 +60,13 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
   useEffect(() => {
     if (!jobId || !generating) return;
 
-    const timer = window.setInterval(async () => {
+    const controller = new AbortController();
+    let fetching = false;
+    async function refresh() {
+      if (fetching || controller.signal.aborted || document.hidden) return;
+      fetching = true;
       try {
-        const res = await fetch(`/api/generate/${jobId}`);
+        const res = await fetch(`/api/generate/${jobId}`, { signal: controller.signal });
         const data = (await res.json()) as {
           job?: {
             status: "pending" | "processing" | "done" | "failed";
@@ -73,6 +77,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
           };
           error?: string;
         };
+        if (controller.signal.aborted) return;
         if (!res.ok || !data.job) {
           setErrorMessage(data.error ?? "Could not check generation progress.");
           setGenerating(false);
@@ -91,12 +96,21 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
           setGenerating(false);
         }
       } catch {
+        if (controller.signal.aborted) return;
         setErrorMessage("Lost connection while checking generation progress.");
         setGenerating(false);
+      } finally {
+        fetching = false;
       }
-    }, 900);
-
-    return () => window.clearInterval(timer);
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 2500);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [jobId, generating, onSaved]);
 
   if (!open) return null;

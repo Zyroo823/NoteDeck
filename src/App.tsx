@@ -1,37 +1,42 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Loader2 } from "lucide-react";
 import { AuthScreen } from "@/src/components/AuthScreen";
 import { AppShell } from "@/src/components/AppShell";
 import { HomeView } from "@/src/components/HomeView";
 import { LandingPage } from "@/src/components/LandingPage";
-import { LibraryView } from "@/src/components/LibraryView";
-import { SetFormView } from "@/src/components/SetFormView";
-import { StudySetView } from "@/src/components/StudySetView";
-import { MatchGameView } from "@/src/components/MatchGameView";
-import { ActivityPage } from "@/src/components/ActivityPage";
 import { assessmentPath, mockTestPath } from "@/src/lib/assessmentRoutes";
-import { StudyGuideView } from "@/src/components/StudyGuideView";
-import { SettingsView } from "@/src/components/SettingsView";
-import { StudyProfileView } from "@/src/components/StudyProfileView";
-import { AdminView } from "@/src/components/AdminView";
-import { GenerateModal } from "@/src/components/GenerateModal";
-import { FolderView } from "@/src/components/FolderView";
 import { LegalPage, NotFoundPage } from "@/src/components/LegalPages";
-import { HelpView } from "@/src/components/HelpView";
-import { NotificationsView } from "@/src/components/NotificationsView";
-import { StudyGroupsView, StudyGroupView } from "@/src/components/StudyGroupsView";
-import { GroupMessageNotifications } from "@/src/components/GroupMessageNotifications";
 import { useNotifications } from "@/src/lib/useNotifications";
 import { useAccountSettings } from "@/src/lib/useAccountSettings";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
 import { AssistantFrame } from "@/src/components/FloatingAssistant";
 import type { AuthUser, FolderSummary } from "@/src/types/api";
-import { PublicDiscoveryView } from "./components/PublicDiscoveryView";
-import { LeaderboardView } from "./components/LeaderboardView";
 import type { DiscoveryResult } from "./types/discovery";
 
 const GamesView = lazy(() => import("./components/GamesView"));
 const SprintStage = lazy(() => import("./components/sprint/SprintStage"));
+const LibraryView = lazy(() => import("./components/LibraryView").then(m => ({ default: m.LibraryView })));
+const SetFormView = lazy(() => import("./components/SetFormView").then(m => ({ default: m.SetFormView })));
+const StudySetView = lazy(() => import("./components/StudySetView").then(m => ({ default: m.StudySetView })));
+const MatchGameView = lazy(() => import("./components/MatchGameView").then(m => ({ default: m.MatchGameView })));
+const ActivityPage = lazy(() => import("./components/ActivityPage").then(m => ({ default: m.ActivityPage })));
+const StudyGuideView = lazy(() => import("./components/StudyGuideView").then(m => ({ default: m.StudyGuideView })));
+const SettingsView = lazy(() => import("./components/SettingsView").then(m => ({ default: m.SettingsView })));
+const StudyProfileView = lazy(() => import("./components/StudyProfileView").then(m => ({ default: m.StudyProfileView })));
+const AdminView = lazy(() => import("./components/AdminView").then(m => ({ default: m.AdminView })));
+const GenerateModal = lazy(() => import("./components/GenerateModal").then(m => ({ default: m.GenerateModal })));
+const FolderView = lazy(() => import("./components/FolderView").then(m => ({ default: m.FolderView })));
+const HelpView = lazy(() => import("./components/HelpView").then(m => ({ default: m.HelpView })));
+const NotificationsView = lazy(() => import("./components/NotificationsView").then(m => ({ default: m.NotificationsView })));
+const StudyGroupsView = lazy(() => import("./components/StudyGroupsView").then(m => ({ default: m.StudyGroupsView })));
+const StudyGroupView = lazy(() => import("./components/StudyGroupsView").then(m => ({ default: m.StudyGroupView })));
+const GroupMessageNotifications = lazy(() => import("./components/GroupMessageNotifications").then(m => ({ default: m.GroupMessageNotifications })));
+const PublicDiscoveryView = lazy(() => import("./components/PublicDiscoveryView").then(m => ({ default: m.PublicDiscoveryView })));
+const LeaderboardView = lazy(() => import("./components/LeaderboardView").then(m => ({ default: m.LeaderboardView })));
+
+function RouteLoading() {
+  return <ListSkeleton label="Loading page" />;
+}
 
 function getInitialAppearance(): AccountSettings {
   if (typeof window === "undefined") return defaultAccountSettings;
@@ -79,6 +84,8 @@ export default function App() {
   );
   const [browserAppearance, setBrowserAppearance] = useState(getInitialAppearance);
   const [generateOpen, setGenerateOpen] = useState(false);
+  const [generateLoaded, setGenerateLoaded] = useState(false);
+  useEffect(() => { if (generateOpen) setGenerateLoaded(true); }, [generateOpen]);
   const [folderList, setFolderList] = useState<{
     userId: string;
     folders: FolderSummary[];
@@ -107,6 +114,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "instant" });
     pageRef.current?.scrollTo({ top: 0, behavior: "instant" });
   }, []);
+
+  const handleGeneratedSet = useCallback((newSetId: string) => {
+    setGenerateOpen(false);
+    navigate(`/sets/${newSetId}`);
+  }, [navigate]);
 
   useEffect(() => {
     if (window.history.state?.navIndex == null) {
@@ -212,8 +224,8 @@ export default function App() {
 
   function withMessageNotifications(page: ReactNode) {
     return <>{page}{userId && savedAppearance && !savedAppearance.muteGroupNotifications &&
-      <GroupMessageNotifications key={userId} activeGroupId={groupView === "chat" ? groupMatch?.[1] : undefined}
-        reduceMotion={reduceMotion} onOpenChat={id => navigate(`/study-groups/${encodeURIComponent(id)}?view=chat`)} />}</>;
+      <Suspense fallback={null}><GroupMessageNotifications key={userId} activeGroupId={groupView === "chat" ? groupMatch?.[1] : undefined}
+        reduceMotion={reduceMotion} onOpenChat={id => navigate(`/study-groups/${encodeURIComponent(id)}?view=chat`)} /></Suspense>}</>;
   }
 
   function withAssistant(page: ReactNode) {
@@ -232,7 +244,7 @@ export default function App() {
   if (checkingAuth) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-[#0B0E17]">
-        <Loader2 className="h-8 w-8 animate-spin text-[#5B6CFA]" />
+        <div className="w-full max-w-md"><ListSkeleton label="Checking your session" /></div>
       </div>
     );
   }
@@ -270,10 +282,10 @@ export default function App() {
   </Suspense>);
   if (gameMatch) {
     const setId = gameMatch[1];
-    return withMessageNotifications(<MatchGameView key={setId} setId={setId} onBack={() => {
+    return withMessageNotifications(<Suspense fallback={<RouteLoading />}><MatchGameView key={setId} setId={setId} onBack={() => {
       matchReturnSet.current = setId;
       navigate(`/sets/${setId}`);
-    }} />);
+    }} /></Suspense>);
   }
   // Preserve old links that pointed to the Mock Test tab.
   const legacyMockSetId = modeParam === "mock" && pathname !== "/sets/new" ? setMatch?.[1] : undefined;
@@ -321,7 +333,7 @@ export default function App() {
       return <SetFormView mode="create" onNavigate={navigate} />;
     }
 
-    if (pathname === "/games") return <Suspense fallback={<p role="status">Loading games…</p>}>
+    if (pathname === "/games") return <Suspense fallback={<RouteLoading />}>
       <GamesView picking={parsedUrl.searchParams.get("game") === "sprint" ? "sprint" : parsedUrl.searchParams.get("game") === "match" ? "match" : null} onNavigate={navigate} />
     </Suspense>;
 
@@ -454,18 +466,15 @@ export default function App() {
         unreadNotifications={notifications.inbox?.unreadCount ?? 0}
         onRefreshNotifications={() => void notifications.update()}
       >
-        {renderMainRoute()}
+        <Suspense fallback={<RouteLoading />}>{renderMainRoute()}</Suspense>
       </AppShell>
 
-      <GenerateModal
+      {(generateOpen || generateLoaded) && <Suspense fallback={generateOpen ? <RouteLoading /> : null}><GenerateModal
         open={generateOpen && Boolean(studyPreferences)}
         preferences={studyPreferences ?? defaultAccountSettings}
         onClose={() => setGenerateOpen(false)}
-        onSaved={(newSetId) => {
-          setGenerateOpen(false);
-          navigate(`/sets/${newSetId}`);
-        }}
-      />
+        onSaved={handleGeneratedSet}
+      /></Suspense>}
     </>
   );
 }

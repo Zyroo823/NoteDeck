@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/src/components/UiFeedback";
 import { useEffect, useState } from "react";
 import { PracticeTestView } from "@/src/components/PracticeTestView";
 import { AssessmentSession } from "@/src/components/TestMode";
@@ -58,6 +59,7 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
         Choose another set
       </button>
     </div>
+    {set?.savedFrom && <p className="wrap-anywhere text-sm text-slate-600 dark:text-slate-400">Saved from {set.savedFrom.ownerName}</p>}
     {error ? (
       <div className="space-y-2 text-sm">
         <p role="alert">{error}</p>
@@ -65,10 +67,10 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
           className="min-h-11 font-semibold text-indigo-700 hover:underline dark:text-indigo-300">Try again</button>
       </div>
     ) : set && preferences ? (
-      <AssessmentSession setId={set.id} title={set.title} active mode="mock" readyBank={set.mockQuizReady} mockConfig={set}
+      <AssessmentSession setId={set.id} title={set.title} active mode="mock" readyBank={set.mockQuizReady} mockConfig={set} savedMock={set.savedFrom?.kind === "mock"}
         preferences={preferences} onBankPrepared={() => setRetry(count => count + 1)} onAttemptSaved={onAttemptSaved} />
     ) : (
-      <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading study set…</p>
+      <ListSkeleton label="Loading study set…" />
     )}
   </div>;
 }
