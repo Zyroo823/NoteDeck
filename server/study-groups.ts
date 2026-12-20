@@ -39,6 +39,7 @@ export function removeUserFromStudyGroups(db: DatabaseState, userId: string): vo
   db.studyGroups = db.studyGroups.filter(({ ownerId }) => ownerId !== userId);
   for (const group of db.studyGroups) {
     group.memberIds = group.memberIds.filter((id) => id !== userId);
+    if (group.notificationStartByMember) delete group.notificationStartByMember[userId];
     if (group.messages) group.messages = group.messages.filter(message => message.senderId !== userId);
     for (const message of group.messages ?? []) {
       message.reportedBy = message.reportedBy?.filter(id => id !== userId);

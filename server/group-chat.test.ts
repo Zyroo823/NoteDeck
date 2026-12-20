@@ -40,6 +40,14 @@ test("group chat persists member messages and protects reports and moderation", 
   const { group } = await (await api(path, owner)).json();
   assert.equal((await api("/study-groups/join", member, "POST", { code: group.inviteCode })).status, 200);
   const chat = `${path}/messages`;
+  const notificationsPath = "/study-groups/message-notifications";
+  const notifications = (cookie: string, cursor?: Record<string, number>) => api(
+    `${notificationsPath}${cursor ? `?cursor=${encodeURIComponent(JSON.stringify(cursor))}` : ""}`, cookie);
+  assert.equal((await notifications("")).status, 401);
+  assert.equal((await api(`${notificationsPath}?cursor=invalid`, owner)).status, 400);
+  const baseline = await (await notifications(owner)).json();
+  assert.deepEqual(baseline, { cursor: { [groupId]: 0 }, notifications: [] });
+  const memberBaseline = await (await notifications(member)).json();
   const id = randomUUID();
   const message = { id, text: "  Hello <b>group</b>!  " };
   assert.equal((await api(chat, outsider)).status, 404);
@@ -55,6 +63,31 @@ test("group chat persists member messages and protects reports and moderation", 
   assert.equal(messages.length, 2);
   assert.equal(messages.find((row: { id: string }) => row.id === id).text, "Hello <b>group</b>!");
   assert(!JSON.stringify(messages).includes("@example.test"));
+  const ownerNotifications = await (await notifications(owner, baseline.cursor)).json();
+  assert.equal(ownerNotifications.notifications.length, 1);
+  assert.deepEqual(ownerNotifications.notifications[0], {
+    id, senderId: messages.find((row: { id: string }) => row.id === id).senderId,
+    senderName: "Member", avatarId: "ink", text: "Hello <b>group</b>!", createdAt: messages.find((row: { id: string }) => row.id === id).createdAt,
+    groupId, groupName: "Chat group",
+  });
+  const memberNotifications = await (await notifications(member, memberBaseline.cursor)).json();
+  assert.deepEqual(memberNotifications.notifications.map((entry: { id: string }) => entry.id), [otherId]);
+  assert.deepEqual((await (await notifications(owner, ownerNotifications.cursor)).json()).notifications, []);
+  assert.deepEqual(await (await notifications(outsider, baseline.cursor)).json(), { cursor: {}, notifications: [] });
+  assert.deepEqual((await (await notifications(owner)).json()).notifications, []);
+  assert.equal((await api("/settings", member, "PATCH", { muteGroupNotifications: true })).status, 200);
+  const muted = await (await notifications(member, memberBaseline.cursor)).json();
+  assert.deepEqual(muted.notifications, []);
+  assert.deepEqual(muted.cursor, memberNotifications.cursor);
+  assert.equal((await (await api("/settings", member)).json()).settings.muteGroupNotifications, true);
+  assert.equal((await api("/settings", member, "PATCH", { muteGroupNotifications: false })).status, 200);
+  const beforeJoin = await (await notifications(outsider)).json();
+  assert.equal((await api("/study-groups/join", outsider, "POST", { code: group.inviteCode })).status, 200);
+  const afterJoin = randomUUID();
+  assert.equal((await api(chat, owner, "POST", { id: afterJoin, text: "New member welcome" })).status, 200);
+  assert.deepEqual((await (await notifications(outsider, beforeJoin.cursor)).json()).notifications.map((entry: { id: string }) => entry.id), [afterJoin]);
+  assert.equal((await api(`${path}/membership`, outsider, "DELETE")).status, 204);
+  assert.equal((await api(`${chat}/${afterJoin}`, owner, "DELETE")).status, 200);
   assert.equal((await api(`${chat}/${otherId}`, member, "DELETE")).status, 403);
   assert.equal((await api(`${chat}/${id}/report`, member, "POST")).status, 400);
   const reported = await api(`${chat}/${id}/report`, owner, "POST");
@@ -69,6 +102,7 @@ test("group chat persists member messages and protects reports and moderation", 
   const exported = await (await api("/account/export", member)).json();
   assert.deepEqual(exported.groupMessages.map((entry: { id: string }) => entry.id), [id]);
   assert.equal((await api(`${path}/membership`, member, "DELETE")).status, 204);
+  assert.deepEqual(await (await notifications(member, memberBaseline.cursor)).json(), { cursor: {}, notifications: [] });
   assert.equal((await api(chat, member)).status, 404);
   assert.equal((await api(`/admin/group-chat-reports/${groupId}/${id}`, admin, "POST", { action: "delete" })).status, 200);
   assert.equal((await (await api(chat, owner)).json()).messages.length, 1);
@@ -87,6 +121,30 @@ test("group chat persists member messages and protects reports and moderation", 
   assert.equal(older.messages.at(-1).text, "History 224");
   assert.equal((await api(`${chat}?before=${latest.olderCursor}`, outsider)).status, 404);
   assert.equal((await api(`${chat}?before=${randomUUID()}`, owner)).status, 409);
+});
+
+test("notification cursors survive deletion, old history, and multiple batches", async () => {
+  const { groupMessageNotifications, sendGroupMessage, changeGroupMessage } = await import("./group-chat");
+  const group: import("./store").StudyGroupRecord = { id: "group", name: "Group", ownerId: "owner", memberIds: ["owner", "member"],
+    inviteCode: "A".repeat(16), createdAt: new Date().toISOString(), messages: [{ id: "legacy", senderId: "member", text: "Old message", createdAt: new Date().toISOString() }] };
+  const db: import("./store").DatabaseState = { users: ["owner", "member"].map(id => ({ id, name: id, email: `${id}@example.test`, createdAt: group.createdAt })),
+    studyGroups: [group], studySets: [], cards: [], studyGuides: [], quizAttempts: [], generationJobs: [] };
+  const initial = groupMessageNotifications(db, "owner");
+  assert.deepEqual(initial.notifications, []);
+  const ids = Array.from({ length: 75 }, () => randomUUID());
+  for (const id of ids) sendGroupMessage(group, "member", { id, text: "New message" });
+  const first = groupMessageNotifications(db, "owner", initial.cursor);
+  assert.deepEqual(first.notifications.map(message => message.id), ids.slice(0, 50));
+  changeGroupMessage(group, "owner", ids[49], "delete");
+  changeGroupMessage(group, "owner", ids[74], "delete");
+  const second = groupMessageNotifications(db, "owner", first.cursor);
+  assert.deepEqual(second.notifications.map(message => message.id), ids.slice(50, 74));
+  const third = groupMessageNotifications(db, "owner", second.cursor);
+  assert.deepEqual(third.notifications, []);
+  assert.equal(third.cursor.group, 75);
+  const anotherId = randomUUID();
+  sendGroupMessage(group, "member", { id: anotherId, text: "After deletion" });
+  assert.deepEqual(groupMessageNotifications(db, "owner", third.cursor).notifications.map(message => message.id), [anotherId]);
 });
 
 test("unlimited history preserves every message and returns older pages without gaps", async () => {

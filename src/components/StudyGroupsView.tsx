@@ -148,8 +148,9 @@ export function StudyGroupsView({ onOpenGroup }: { onOpenGroup: (id: string) => 
   );
 }
 
-export function StudyGroupView({ groupId, userId, onBack }: { groupId: string; userId: string; onBack: () => void }) {
-  const [view, setView] = useState<"overview" | "chat">("overview");
+export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: {
+  groupId: string; userId: string; view: "overview" | "chat"; onViewChange: (view: "overview" | "chat") => void; onBack: () => void;
+}) {
   const [group, setGroup] = useState<StudyGroupDetail>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -246,7 +247,7 @@ export function StudyGroupView({ groupId, userId, onBack }: { groupId: string; u
           </header>
           <div role="group" aria-label="Study group views" className="flex gap-2 border-b border-slate-200 dark:border-slate-800">
             {([{ id: "overview", label: "Overview", Icon: LayoutGrid }, { id: "chat", label: "Chat", Icon: MessageSquare }] as const).map(({ id, label, Icon }) => (
-              <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
+              <button key={id} type="button" aria-pressed={view === id} onClick={() => onViewChange(id)}
                 className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-semibold ${view === id ? "border-[#494bd2] text-indigo-700 dark:border-indigo-400 dark:text-indigo-300" : "border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"}`}>
                 <Icon aria-hidden="true" className="size-4" />{label}
               </button>

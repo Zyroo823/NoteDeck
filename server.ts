@@ -18,7 +18,7 @@ import { startSprintRound, finishSprintRound } from "./server/sprint-rounds";
 import { DAILY_STUDY_POINT_LIMIT } from "./src/lib/studyPointPolicy";
 import { readWallet } from "./server/wallet";
 import { closeGroupMock, groupMockMaterial, groupMockView, parseGroupMockAction, updateGroupMock } from "./server/group-mock";
-import { changeGroupMessage, groupMessageInput, groupMessageReports, groupMessages, sendGroupMessage } from "./server/group-chat";
+import { changeGroupMessage, groupMessageInput, groupMessageNotifications, groupMessageReports, groupMessages, groupNotificationCursor, sendGroupMessage } from "./server/group-chat";
 import { assessmentSource, hasCurrentQuizBank, identificationTermCount, PRACTICE_QUIZ_VERSION, QUIZ_DIFFICULTY_VERSION, type MockTest } from "./server/generated-test";
 import { MIN_IDENTIFICATION_TERMS, MOCK_TEST_TYPES, practiceCards } from "./src/lib/quizFormat";
 import { addGeneratedCard, QuizBatchError, StudyGenerationError } from "./server/study-generation";
@@ -1049,6 +1049,20 @@ export function createApiApp() {
   app.delete(`${chatPath}/:messageId`, chatWriteLimit, chatRoute("delete"));
   app.post(`${chatPath}/:messageId/report`, chatWriteLimit, chatRoute("report"));
 
+  app.get(`${studyGroupsPath}/message-notifications`, rateLimit("group-message-notifications", 60, "Too many notification refreshes.", (req: AuthedRequest) => req.userId!),
+    route((req: AuthedRequest, res) => {
+      let cursor: Record<string, number> | undefined;
+      if (req.query.cursor !== undefined) {
+        try {
+          if (typeof req.query.cursor !== "string" || req.query.cursor.length > 4096) throw new Error();
+          cursor = groupNotificationCursor.parse(JSON.parse(req.query.cursor));
+        } catch {
+          throw new AssessmentError(400, "Invalid message notification cursor.");
+        }
+      }
+      res.json(groupMessageNotifications(req.db!, req.userId!, cursor));
+    }));
+
   const reportsPath = "/api/admin/group-chat-reports";
   app.get(reportsPath, requireAuth, route((req: AuthedRequest, res) => {
     if (req.db!.users.find(user => user.id === req.userId)?.role !== "admin") throw new AssessmentError(403, "Administrator access required.");
@@ -1093,6 +1107,7 @@ export function createApiApp() {
       name: parsed.data.name,
       ownerId: userId,
       memberIds: [userId],
+      notificationStartByMember: { [userId]: 0 },
       inviteCode: newStudyGroupInviteCode(db),
       createdAt: new Date().toISOString(),
     };
@@ -1124,6 +1139,7 @@ export function createApiApp() {
         return;
       }
       group.memberIds.push(userId);
+      (group.notificationStartByMember ??= {})[userId] = group.messageSequence ?? 0;
       await writeDb(db);
     }
     res.json({ groupId: group.id });
@@ -1160,6 +1176,7 @@ export function createApiApp() {
       return;
     }
     group.memberIds = group.memberIds.filter((id) => id !== req.userId);
+    if (group.notificationStartByMember) delete group.notificationStartByMember[req.userId!];
     if (group.mockRound && !group.mockRound.leaderboard) {
       group.mockRound.entrants = group.mockRound.entrants.filter(entry => entry.userId !== req.userId || entry.submission);
       closeGroupMock(req.db!, group, Date.now());

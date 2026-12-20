@@ -20,6 +20,7 @@ import { LegalPage, NotFoundPage } from "@/src/components/LegalPages";
 import { HelpView } from "@/src/components/HelpView";
 import { NotificationsView } from "@/src/components/NotificationsView";
 import { StudyGroupsView, StudyGroupView } from "@/src/components/StudyGroupsView";
+import { GroupMessageNotifications } from "@/src/components/GroupMessageNotifications";
 import { useNotifications } from "@/src/lib/useNotifications";
 import { useAccountSettings } from "@/src/lib/useAccountSettings";
 import { defaultAccountSettings, type AccountSettings } from "@/src/lib/schemas";
@@ -195,6 +196,8 @@ export default function App() {
 
   const parsedUrl = new URL(currentPath, "http://localhost");
   const pathname = parsedUrl.pathname.replace(/\/+$/, "") || "/";
+  const groupMatch = pathname.match(/^\/study-groups\/([^/]+)$/);
+  const groupView = parsedUrl.searchParams.get("view") === "chat" ? "chat" : "overview";
   const legacyMatchId = pathname === "/games" ? parsedUrl.searchParams.get("setId") : null;
   useLayoutEffect(() => {
     if (!legacyMatchId) return;
@@ -204,8 +207,14 @@ export default function App() {
   }, [legacyMatchId]);
   if (legacyMatchId) return null;
 
+  function withMessageNotifications(page: ReactNode) {
+    return <>{page}{userId && savedAppearance && !savedAppearance.muteGroupNotifications &&
+      <GroupMessageNotifications key={userId} activeGroupId={groupView === "chat" ? groupMatch?.[1] : undefined}
+        reduceMotion={reduceMotion} onOpenChat={id => navigate(`/study-groups/${encodeURIComponent(id)}?view=chat`)} />}</>;
+  }
+
   function withAssistant(page: ReactNode) {
-    return <AssistantFrame pageRef={pageRef} pathname={pathname} userId={userId} onNavigate={navigate}>{page}</AssistantFrame>;
+    return withMessageNotifications(<AssistantFrame pageRef={pageRef} pathname={pathname} userId={userId} onNavigate={navigate}>{page}</AssistantFrame>);
   }
 
   if (pathname === "/privacy" || pathname === "/terms" || pathname === "/cookies") {
@@ -253,15 +262,15 @@ export default function App() {
   const setMatch = pathname.match(/^\/sets\/([^/]+)$/);
   const gameMatch = pathname.match(/^\/sets\/([^/]+)\/match$/);
   const sprint = pathname.match(/^\/sets\/([^/]+)\/sprint$/);
-  if (sprint) return <Suspense fallback={<main role="status" className="p-6">Loading Study Sprint…</main>}>
+  if (sprint) return withMessageNotifications(<Suspense fallback={<main role="status" className="p-6">Loading Study Sprint…</main>}>
     <SprintStage key={sprint[1]} setPath={sprint[1]} onNavigate={navigate} guardHistory={guardHistory} />
-  </Suspense>;
+  </Suspense>);
   if (gameMatch) {
     const setId = gameMatch[1];
-    return <MatchGameView key={setId} setId={setId} onBack={() => {
+    return withMessageNotifications(<MatchGameView key={setId} setId={setId} onBack={() => {
       matchReturnSet.current = setId;
       navigate(`/sets/${setId}`);
-    }} />;
+    }} />);
   }
   // Preserve old links that pointed to the Mock Test tab.
   const legacyMockSetId = modeParam === "mock" && pathname !== "/sets/new" ? setMatch?.[1] : undefined;
@@ -275,9 +284,10 @@ export default function App() {
       return <StudyGroupsView onOpenGroup={(id) => navigate(`/study-groups/${encodeURIComponent(id)}`)} />;
     }
 
-    const groupMatch = pathname.match(/^\/study-groups\/([^/]+)$/);
     if (groupMatch) {
-      return <StudyGroupView key={`${currentUserId}:${groupMatch[1]}`} groupId={groupMatch[1]} userId={currentUserId} onBack={() => navigate("/study-groups")} />;
+      return <StudyGroupView key={`${currentUserId}:${groupMatch[1]}`} groupId={groupMatch[1]} userId={currentUserId}
+        view={groupView} onViewChange={view => { if (view !== groupView) navigate(`${pathname}${view === "chat" ? "?view=chat" : ""}`); }}
+        onBack={() => navigate("/study-groups")} />;
     }
 
     if (pathname === "/notifications") {

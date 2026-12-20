@@ -97,19 +97,19 @@ export function SettingsView({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
-  const [savingSection, setSavingSection] = useState<"appearance" | "study">("appearance");
+  const [savingSection, setSavingSection] = useState<"appearance" | "study" | "notifications">("appearance");
   const [nameEdited, setNameEdited] = useState(false);
   const profileRequest = useRef<AbortController | null>(null);
   const parsedName = settingsProfileUpdateSchema.safeParse({ name });
   const nameError = nameEdited && !parsedName.success ? parsedName.error.issues[0]?.message : undefined;
   const canSaveName = parsedName.success && parsedName.data.name !== user.name;
 
-  function updatePreferences(section: "appearance" | "study", patch: Partial<AccountSettings>) {
+  function updatePreferences(section: typeof savingSection, patch: Partial<AccountSettings>) {
     setSavingSection(section);
     onUpdateAppearance(patch);
   }
 
-  function preferenceSaveStatus(section: "appearance" | "study") {
+  function preferenceSaveStatus(section: typeof savingSection) {
     if (section !== savingSection) return null;
     return <div className="mt-3">
       <p role="status" aria-live="polite" className="text-sm text-slate-600 dark:text-slate-300">
@@ -517,6 +517,20 @@ export function SettingsView({
           {themeSaveStatus === "error" && !appearanceAvailable && (
             <button type="button" onClick={onRetryTheme} className={`${outlineButton} mt-2`}>Retry loading preferences</button>
           )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">
+        <h2 className="text-base font-bold">Notifications</h2>
+        <fieldset disabled={!appearanceAvailable} className="mt-3">
+          <label className="flex min-h-11 w-fit items-center gap-3 text-sm font-medium">
+            <input type="checkbox" role="switch" checked={appearance.muteGroupNotifications} className="peer sr-only"
+              aria-describedby="group-notification-note" onChange={event => updatePreferences("notifications", { muteGroupNotifications: event.target.checked })} />
+            <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-slate-300 after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:content-[''] motion-safe:after:transition-transform peer-checked:bg-[#494bd2] peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-[#5B6CFA] peer-focus-visible:ring-offset-2 peer-disabled:opacity-50 dark:bg-slate-700 dark:peer-checked:bg-[#494bd2]" />
+            Mute group message notifications
+          </label>
+          <p id="group-notification-note" className="text-sm text-slate-600 dark:text-slate-400">Hide new-message pop-ups from study groups.</p>
+        </fieldset>
+        {preferenceSaveStatus("notifications")}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]">

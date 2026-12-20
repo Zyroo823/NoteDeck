@@ -73,6 +73,8 @@ export interface StudyGroupRecord {
   createdAt: string;
   mockRound?: GroupMockRound;
   messages?: GroupMessageRecord[];
+  messageSequence?: number;
+  notificationStartByMember?: Record<string, number>;
 }
 
 export interface CardRecord {

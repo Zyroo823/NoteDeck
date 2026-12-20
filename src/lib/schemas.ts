@@ -63,6 +63,7 @@ export const quizQuestionCountSchema = z.number().int().min(MIN_PRACTICE_QUESTIO
 export const accountSettingsSchema = z.strictObject({
   theme: z.enum(["system", "light", "dark"]),
   reduceMotion: z.boolean(),
+  muteGroupNotifications: z.boolean(),
   textSize: z.enum(["normal", "large"]),
   dailyStudyGoal: z.number().int().min(5).max(200),
   flashcardShuffle: z.boolean(),
@@ -76,6 +77,7 @@ export type AccountSettings = z.infer<typeof accountSettingsSchema>;
 export const defaultAccountSettings: Readonly<AccountSettings> = {
   theme: "dark",
   reduceMotion: false,
+  muteGroupNotifications: false,
   textSize: "normal",
   dailyStudyGoal: 20,
   flashcardShuffle: false,

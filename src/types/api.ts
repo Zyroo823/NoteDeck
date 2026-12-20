@@ -107,6 +107,16 @@ export interface GroupMessagePage {
   olderCursor: string | null;
 }
 
+export type GroupMessageNotification = Omit<GroupMessage, "reported"> & {
+  groupId: string;
+  groupName: string;
+};
+
+export interface GroupMessageNotificationPage {
+  cursor: Record<string, number>;
+  notifications: GroupMessageNotification[];
+}
+
 export interface GroupMessageReport {
   groupId: string;
   groupName: string;
