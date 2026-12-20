@@ -275,8 +275,8 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
   const typing = page?.typing ?? [];
   const pinned = page?.pinned ?? [];
 
-  return <section hidden={!active} aria-labelledby="group-chat-heading" className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#141926]">
-    <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-4 sm:px-5 dark:border-slate-800">
+  return <section hidden={!active} aria-labelledby="group-chat-heading" className="group-chat-panel rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#141926]">
+    <header className="flex items-center gap-3 max-md:sr-only border-b border-slate-200 px-4 py-4 sm:px-5 dark:border-slate-800">
       <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"><MessageSquare className="size-5" aria-hidden="true" /></span>
       <div className="min-w-0 flex-1">
         <h2 id="group-chat-heading" className="font-semibold">Group chat</h2>
@@ -297,7 +297,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         </button>)}
       </div>}
     </div>}
-    <div className="relative">
+    <div className="group-chat-history relative">
       <div ref={viewport} role="log" aria-label="Group messages" tabIndex={0}
         onScroll={event => {
           const box = event.currentTarget;
@@ -306,7 +306,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
           setShowBottom(!atBottom);
           if (atBottom) setNewCount(0);
         }}
-        className="relative h-[clamp(10rem,36dvh,24rem)] space-y-1.5 overflow-y-auto md:h-[min(52dvh,34rem)] md:min-h-64 md:overscroll-contain bg-slate-50/70 px-3 py-5 sm:px-5 dark:bg-[#0B0E17]">
+        className="relative h-full space-y-1.5 overflow-y-auto md:h-[min(52dvh,34rem)] md:min-h-64 md:overscroll-contain bg-slate-50/70 px-3 py-2 sm:px-5 md:py-5 dark:bg-[#0B0E17]">
         {olderCursor && <div className="mb-3 text-center"><button type="button" className={smallButton} disabled={busy} onClick={loadOlder}><ChevronUp className="size-4" aria-hidden="true" /> Older messages</button></div>}
         {messages === undefined && !pollError && <p role="status" className={`text-center ${muted}`}>Loading messages…</p>}
         {messages?.length === 0 && !denied && <div className="grid min-h-full place-content-center gap-2 px-3 text-center">
@@ -324,7 +324,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
           const name = publicText(message.senderName);
           const edit = editing?.id === message.id && !message.deletedAt;
           return <div key={message.id}>
-            {showDay && <div className={`my-4 flex items-center gap-3 ${muted}`}><span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />{day}<span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" /></div>}
+            {showDay && <div className={`my-2 flex items-center gap-3 md:my-4 ${muted}`}><span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />{day}<span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" /></div>}
             <div id={`chat-message-${message.id}`} className={`flex items-start gap-2.5 rounded-xl ${grouped ? "" : "mt-3"} ${own ? "flex-row-reverse" : ""} ${highlight === message.id ? "bg-indigo-100 ring-2 ring-indigo-400 dark:bg-indigo-500/20" : ""}`}>
               {grouped ? <span aria-hidden="true" className="size-9 shrink-0" /> : <ProfileAvatar name={name} avatarId={message.avatarId} frameId={message.frameId} avatarUrl={message.avatarUrl} className="size-9 text-sm" />}
               <div className={`flex min-w-0 max-w-[83%] flex-col sm:max-w-[72%] ${own ? "items-end" : "items-start"}`}>
@@ -374,7 +374,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         <ArrowDown className="size-4" aria-hidden="true" />{newCount ? `${newCount} new ${newCount === 1 ? "message" : "messages"}` : "Latest messages"}
       </button>}
     </div>
-    <form onSubmit={event => void send(event)} className="sticky bottom-0 z-20 space-y-2 rounded-b-2xl border-t border-slate-200 bg-white p-3 sm:p-4 md:static dark:border-slate-800 dark:bg-[#141926]">
+    <form onSubmit={event => void send(event)} className="sticky bottom-0 z-20 shrink-0 space-y-2 rounded-b-2xl border-t border-slate-200 bg-white p-2 sm:p-4 md:static dark:border-slate-800 dark:bg-[#141926]">
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
       {pollError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{pollError}</p>}
       {notice && notice !== "Copied" && <p role="status" className={muted}>{notice}</p>}
@@ -390,10 +390,10 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         <textarea ref={composer} aria-label="Message" placeholder="Message your study group…" rows={2} maxLength={GROUP_MESSAGE_LIMIT}
           value={draft} disabled={busy || denied} onChange={event => updateDraft(event.target.value)}
           onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(event); } }}
-          className={`${inputStyle} min-h-12 flex-1 max-md:text-base`} />
+          className={`${inputStyle} min-h-12 flex-1 max-md:h-12 max-md:text-base`} />
         <button type="submit" disabled={busy || denied || !draft.trim()} aria-label="Send message" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#494bd2] px-3.5 font-semibold text-white hover:bg-[#3739aa] disabled:opacity-50 sm:px-4"><Send className="size-4" aria-hidden="true" /><span className="hidden text-sm sm:inline">Send</span></button>
       </div>
-      <div className={`flex flex-wrap justify-between gap-2 ${muted}`}><span>Keep chat respectful.</span><span className="font-mono-nums">{draft.length}/{GROUP_MESSAGE_LIMIT}</span></div>
+      <div className={`hidden flex-wrap justify-between gap-2 md:flex ${muted}`}><span>Keep chat respectful.</span><span className="font-mono-nums">{draft.length}/{GROUP_MESSAGE_LIMIT}</span></div>
     </form>
     <MessageActionSheet {...actions} message={sheetMessage} onClose={() => setSheetId(undefined)} />
     <ConfirmDialog open={Boolean(confirmation)} loading={busy} title={confirmation?.action === "report" ? "Report message?" : "Delete message?"}

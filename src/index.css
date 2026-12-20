@@ -178,3 +178,48 @@ html:has(#study-panel-test:not([hidden]) .assessment-progress),
 .assistant-frame > .assistant-page:has(#study-panel-test:not([hidden]) .assessment-progress) {
   scroll-padding-top: 8rem;
 }
+
+/* Keep the active mobile chat inside the app's usable viewport. */
+@media (width < 48rem) {
+  .assistant-page:has(.group-chat-screen) > .min-h-dvh {
+    height: 100%;
+  }
+
+  .assistant-page:has(.group-chat-screen) > .min-h-dvh > .flex-1 {
+    min-height: 0;
+  }
+
+  .assistant-page:has(.group-chat-screen) > .min-h-dvh > footer {
+    display: none;
+  }
+
+  #main-content:has(.group-chat-screen),
+  #main-content:has(.group-chat-screen) > div,
+  .group-chat-screen {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  #main-content:has(.group-chat-screen) {
+    padding-block: 0.5rem;
+  }
+
+  .group-chat-screen .group-chat-panel:not([hidden]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 10rem;
+  }
+
+  .group-chat-history {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .group-chat-panel > div:has(> button[aria-expanded]) {
+    max-height: 25dvh;
+    overflow-y: auto;
+  }
+}

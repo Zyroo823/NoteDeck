@@ -231,9 +231,9 @@ export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: 
   const inviteCode = group?.inviteCode;
 
   return (
-    <div className="space-y-5">
-      <button type="button" onClick={onBack} className="inline-flex min-h-10 items-center gap-2 rounded-md text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300">
-        <ArrowLeft aria-hidden="true" className="size-4" /> Study groups
+    <div className={view === "chat" && group ? "group-chat-screen relative space-y-2 md:space-y-5" : "space-y-5"}>
+      <button type="button" onClick={onBack} aria-label="Back to Study groups" className={`inline-flex min-h-10 items-center gap-2 rounded-md text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300 ${view === "chat" && group ? "max-md:absolute max-md:top-0 max-md:left-0 max-md:w-10 max-md:justify-center" : ""}`}>
+        <ArrowLeft aria-hidden="true" className="size-4" /> <span className={view === "chat" && group ? "max-md:sr-only" : ""}>Study groups</span>
       </button>
       {error && <GroupError message={error} />}
       {!group && loading && <p role="status" className={muted}>Loading study group…</p>}
@@ -241,8 +241,8 @@ export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: 
 
       {group && (
         <>
-          <header>
-            <h1 className="break-words text-2xl font-bold tracking-tight">{group.name}</h1>
+          <header className={view === "chat" ? "max-md:pl-12 max-md:min-h-10" : ""}>
+            <h1 className={`break-words font-bold tracking-tight ${view === "chat" ? "text-lg md:text-2xl" : "text-2xl"}`}>{group.name}</h1>
             <p className={`mt-1 ${muted}`}>{memberCount(group.memberCount)}</p>
           </header>
           <div role="group" aria-label="Study group views" className="flex gap-2 border-b border-slate-200 dark:border-slate-800">
