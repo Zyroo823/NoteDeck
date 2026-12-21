@@ -280,7 +280,7 @@ export default function App() {
     );
   }
 
-  if (!user && pathname === "/") return withAssistant(<LandingPage theme={theme} onToggleTheme={toggleTheme} />);
+  if (!user && pathname === "/") return withAssistant(<LandingPage theme={theme} onToggleTheme={toggleTheme} reduceMotion={reduceMotion} />);
 
   if (!user) {
     return withAssistant(
