@@ -80,7 +80,7 @@ test("the assistant answers Study Points questions without calling Gemini", asyn
 
 test("the assistant knows the NoteDeck creator and current product FAQs without calling Gemini", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", () => { throw new Error("Known product help should not call Gemini"); });
-  for (const question of ["Who created NoteDeck?", "Who made this app?", "Who is your developer?"]) {
+  for (const question of ["Who created NoteDeck?", "Who made this app?", "Who is your developer?", "who created this system?"]) {
     const answer = await answerAssistantQuestion(question, null, [], AbortSignal.timeout(500));
     assert.match(answer, /John Mar Aledon/);
     assert.match(answer, /Zyroo823/);

@@ -17,7 +17,7 @@ export function answerStudyPointsFaq(question: string): string | undefined {
 
 const creatorFaq = {
   question: "Who created NoteDeck?",
-  topic: /\bwho\s+(?:created|made|built|developed|founded|owns)\s+(?:notedeck|you|(?:this|the) (?:app|website|chatbot))\b|\bwho(?:'s| is| was)\s+(?:your|notedeck's)\s+(?:creator|developer|founder|owner)\b|\b(?:creator|developer|founder|owner)\s+of\s+(?:notedeck|this app)\b|\bwho(?:'s| is| was)\s+(?:john mar aledon|zyroo823)\b/i,
+  topic: /\bwho\s+(?:created|made|built|developed|founded|owns)\s+(?:notedeck|you|(?:this|the) (?:app|website|chatbot|system|platform))\b|\bwho(?:'s| is| was)\s+(?:your|notedeck's)\s+(?:creator|developer|founder|owner)\b|\b(?:creator|developer|founder|owner)\s+of\s+(?:notedeck|this app)\b|\bwho(?:'s| is| was)\s+(?:john mar aledon|zyroo823)\b/i,
   answer: "NoteDeck was created by **John Mar Aledon**, also known as **Zyroo823** on GitHub. NoteDeck is his study app project. Its AI generation and conversational assistant use Google Gemini. You can send project feedback through **Help and Feedback** in NoteDeck.",
 };
 
