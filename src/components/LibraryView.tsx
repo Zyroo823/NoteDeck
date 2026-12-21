@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { notify } from "@/src/components/UiFeedback";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { FileText, Layers, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
@@ -6,6 +7,8 @@ import { PracticeTestView } from "@/src/components/PracticeTestView";
 import type { LibraryGuideSummary, LibrarySetSummary } from "@/src/types/api";
 import { assessmentPath } from "../lib/assessmentRoutes";
 
+const libraryGrid = "grid grid-cols-1 gap-4 sm:grid-cols-2";
+const libraryCard = "flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]";
 const libraryTabs = [
   { value: "all", label: "All" },
   { value: "sets", label: "Flashcards" },
@@ -34,6 +37,7 @@ export function LibraryView({
   const [sets, setSets] = useState<LibrarySetSummary[]>([]);
   const [guides, setGuides] = useState<LibraryGuideSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const showLoading = useSkeletonLoading(browseLibrary && loading);
   const [retry, setRetry] = useState(0);
   const [errorMessage, setErrorMessage] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -211,7 +215,7 @@ export function LibraryView({
         </section>
       )}
 
-      {browseLibrary && errorMessage ? (
+      {browseLibrary && !showLoading && errorMessage ? (
         <div
           role="alert"
           className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
@@ -220,13 +224,8 @@ export function LibraryView({
         </div>
       ) : null}
 
-      {browseLibrary && (loading ? (
-        <div {...panel} className="grid gap-4 sm:grid-cols-2">
-          <div className="h-28 motion-safe:animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-          <div className="h-28 motion-safe:animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-          <div className="hidden h-28 motion-safe:animate-pulse rounded-2xl bg-slate-200 sm:block dark:bg-[#141926]" />
-          <div className="hidden h-28 motion-safe:animate-pulse rounded-2xl bg-slate-200 sm:block dark:bg-[#141926]" />
-        </div>
+      {browseLibrary && (showLoading ? (
+        <div {...panel}><LibraryGridSkeleton activeTab={activeTab} /></div>
       ) : errorMessage && isEmpty ? null : isEmpty ? (
         <div {...panel} className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-800 dark:bg-[#141926]">
           <Layers className="mx-auto h-8 w-8 text-slate-500" />
@@ -248,17 +247,17 @@ export function LibraryView({
           </div>
         </div>
       ) : (
-        <div {...panel} className="space-y-8">
+        <div {...panel} className="skeleton-content space-y-8">
           {visibleSets.length > 0 ? (
             <section className="space-y-3">
               <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">
                 {visibleSets.some(set => set.savedFrom && set.savedFrom.kind !== "flashcards") ? "Study sets" : "Flashcard sets"} (<span className="font-mono-nums">{visibleSets.length}</span>)
               </h2>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className={libraryGrid}>
                 {visibleSets.map((item) => (
                   <article
                     key={item.id}
-                    className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-[#5B6CFA]/50 dark:border-slate-800 dark:bg-[#141926]"
+                    className={libraryCard + " transition hover:border-[#5B6CFA]/50"}
                   >
                     <button
                       type="button"
@@ -307,11 +306,11 @@ export function LibraryView({
               <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">
                 Study guides (<span className="font-mono-nums">{visibleGuides.length}</span>)
               </h2>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className={libraryGrid}>
                 {visibleGuides.map((guide) => (
                   <article
                     key={guide.id}
-                    className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-[#2DD4BF]/50 dark:border-slate-800 dark:bg-[#141926]"
+                    className={libraryCard + " transition hover:border-[#2DD4BF]/50"}
                   >
                     <button
                       type="button"
@@ -358,4 +357,21 @@ export function LibraryView({
       />
     </div>
   );
+}
+
+function LibraryGridSkeleton({ activeTab }: { activeTab: LibraryTab }) {
+  return <SkeletonFrame label="Loading library" className="space-y-3">
+    <Skeleton className="h-5 w-36" />
+    <div className={libraryGrid}>
+      {Array.from({ length: activeTab === "guides" ? 4 : 6 }, (_, index) => <article key={index} className={libraryCard}>
+        <div className="min-w-0 flex-1">
+          <Skeleton className="h-6 w-4/5" />
+          <Skeleton className="mt-1.5 h-4 w-1/2" />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Skeleton className="size-8" />
+          <Skeleton className="size-8" />
+        </div>
+      </article>)}</div>
+  </SkeletonFrame>;
 }

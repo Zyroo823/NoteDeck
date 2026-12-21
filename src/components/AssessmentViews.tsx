@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonFrame } from "./Skeleton";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Check, CircleCheck, CircleX } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
@@ -70,7 +71,7 @@ export function ScrollableTestView({ questions, answers, onSelect, onSubmit, hea
   missing: boolean;
 }) {
   const answered = Object.values(answers).filter(answer => answer.trim()).length;
-  return <section aria-label="Test" className="mx-auto max-w-3xl space-y-5">
+  return <section aria-label="Test" className="skeleton-content mx-auto max-w-3xl space-y-5">
     <header className="assessment-progress sticky top-16 z-20 flex min-h-14 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-[#141926]">
       <h2 ref={headingRef} tabIndex={-1} title={title} className="min-w-0 truncate font-semibold">{title} · Test</h2>
       <span aria-live="polite" aria-atomic="true" className={`shrink-0 font-mono-nums text-xs sm:text-sm ${muted}`}>{answered} / {questions.length} answered</span>
@@ -141,7 +142,7 @@ export function FocusedMockTestView({ questions, answers, onSelect, onSubmit, he
       focusQuestion.current = false;
     }
   }, [question.id]);
-  return <section aria-label="Mock Test" className="mx-auto max-w-3xl space-y-4">
+  return <section aria-label="Mock Test" className="skeleton-content mx-auto max-w-3xl space-y-4">
     <div className={panel}>
       <h2 ref={headingRef} tabIndex={-1} className="font-semibold">Mock Test</h2>
       <p className={`mt-1 text-sm ${muted}`}>{instructions ?? (feedback?.enabled ? "Submit each answer to see immediate feedback." : "Choose the best answer. Review explanations when you finish.")}</p>
@@ -159,4 +160,28 @@ export function FocusedMockTestView({ questions, answers, onSelect, onSubmit, he
           : <button type="button" className={primary} disabled={!answers[question.id]} onClick={() => navigate(index + 1)}>{locked && feedback?.enabled ? "Next" : "Next question"}</button>}
     </div>
   </section>;
+}
+
+export function AssessmentQuestionsSkeleton({ focused = true }: { focused?: boolean }) {
+  return <SkeletonFrame label="Loading questions" className={focused ? "mx-auto max-w-3xl space-y-4" : "mx-auto max-w-3xl space-y-5"}>{focused ? <div className={panel}>
+      <Skeleton className="h-6 w-32" />
+      <Skeleton className="mt-1 h-5 w-4/5" />
+      <Skeleton className="mt-3 h-4 w-28" />
+      <Skeleton className="mt-2 h-1.5 w-full rounded-full" />
+    </div> : <header className="assessment-progress flex min-h-14 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-[#141926]">
+      <Skeleton className="h-6 w-1/2" />
+      <Skeleton className="h-5 w-24" />
+    </header>}{Array.from({ length: focused ? 1 : 3 }, (_, index) => <div key={index}>
+      <article className={panel}>
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="mt-1 h-7 w-4/5" />
+        <div className={focused ? "mt-4 grid gap-2" : "mt-6 grid gap-3 md:grid-cols-2"}>
+          {Array.from({ length: 4 }, (_, index) => <div key={index} className={"flex items-center gap-3 rounded-xl border border-slate-300 px-3 py-2.5 dark:border-slate-700 " + (focused ? "min-h-12" : "min-h-14")}>
+            <Skeleton className="size-7" />
+            <Skeleton className="h-5 w-2/3" />
+          </div>)}</div>
+      </article>
+    </div>)}<div className={focused ? "flex justify-between gap-3" : "flex justify-end"}>{focused && <Skeleton variant="rect" className="h-11 w-20" />}<Skeleton variant="rect" className="h-11 w-32" />
+    </div>
+  </SkeletonFrame>;
 }

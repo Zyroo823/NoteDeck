@@ -1,4 +1,4 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Pencil, Search } from "lucide-react";
 import { GroupChatReports } from "./GroupChatReports";
@@ -53,6 +53,7 @@ function confirmationText(user: ManagedUser, update: AccessUpdate) {
 export function AdminView({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const showLoading = useSkeletonLoading(loading);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -190,13 +191,13 @@ export function AdminView({ currentUserId }: { currentUserId: string }) {
         </label>
       </div>
 
-      {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error} <button type="button" className="min-h-11 px-2 font-semibold underline" onClick={() => { setError(""); setLoading(true); loadUsers().catch(err => setError(err.message)).finally(() => setLoading(false)); }}>Try again</button></p> }
+      {!showLoading && error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error} <button type="button" className="min-h-11 px-2 font-semibold underline" onClick={() => { setError(""); setLoading(true); loadUsers().catch(err => setError(err.message)).finally(() => setLoading(false)); }}>Try again</button></p> }
       {notice && <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{notice}</p>}
 
-      {loading ? (
-        <ListSkeleton label="Loading accounts…" />
+      {showLoading ? (
+        <AdminAccountsSkeleton />
       ) : visibleUsers.length > 0 ? (
-        <div className={panel}>
+        <div className={panel + " skeleton-content"}>
           <div role="group" aria-label="Sort users"
             className={`flex flex-wrap items-center gap-3 pb-3 xl:hidden ${monoLabel}`}>
             <span>Sort by</span>
@@ -337,4 +338,28 @@ function ProtectionTooltip({ id, reason, alignRight = false }: { id: string; rea
       {reason}
     </span>
   );
+}
+
+function AdminAccountsSkeleton() {
+  return <SkeletonFrame label="Loading accounts" className="space-y-3">
+    <div className={panel}>
+      <div className="flex items-center gap-3 pb-3 xl:hidden">
+        <Skeleton className="h-4 w-16" />
+        <Skeleton className="h-10 w-48" />
+      </div>
+      <div className="hidden grid-cols-[26%_1fr_8.5rem_9rem_11rem] gap-3 border-b py-3 xl:grid">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-3/4" />
+      </div>
+      {Array.from({ length: 5 }, (_, index) => <div key={index} className={`${index === 0 ? "grid" : "hidden xl:grid"} grid-cols-2 items-center gap-3 rounded-xl border p-3 xl:h-14 xl:grid-cols-[26%_1fr_8.5rem_9rem_11rem] xl:rounded-none xl:border-0 xl:p-0 dark:border-slate-800`}>
+        <Skeleton className="h-5 w-3/4 max-xl:col-span-2" />
+        <Skeleton className="h-5 w-4/5 max-xl:col-span-2" />
+        <Skeleton className="h-10 w-24" />
+        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-10 w-36 max-xl:col-span-2" />
+      </div>)}</div>
+  </SkeletonFrame>;
 }

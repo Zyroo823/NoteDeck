@@ -1,4 +1,4 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useState, type FormEvent } from "react";
 import { ClipboardCheck, ClipboardList } from "lucide-react";
 import type { LibrarySetSummary } from "@/src/types/api";
@@ -12,6 +12,8 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
   const [decks, setDecks] = useState<LibrarySetSummary[] | null>(null);
   const [deckId, setDeckId] = useState("");
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const showLoading = useSkeletonLoading(!decks && !error);
   const mock = mode === "mock";
   const match = mode === "match";
   const label = match ? "Match" : mock ? "Mock Test" : "Practice Test";
@@ -27,12 +29,12 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
         const { sets } = (await res.json()) as { sets: LibrarySetSummary[] };
         if (!controller.signal.aborted) setDecks(sets);
       } catch {
-        if (!controller.signal.aborted) setError("Could not load your study sets. Reopen this page to retry.");
+        if (!controller.signal.aborted) setError("Could not load your study sets. Try again.");
       }
     }
     void loadDecks();
     return () => controller.abort();
-  }, []);
+  }, [retry]);
 
   const eligible = decks?.filter(set => match ? set.canMatch : mock ? set.canMockTest : set.canStartTest);
   const selectedSet = eligible?.find(set => set.id === deckId);
@@ -51,11 +53,9 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
       {match && <p className="text-sm text-slate-600 dark:text-slate-300">Pair up to six terms with their definitions. Choose a study set to play.</p>}
       {mock && <p className="text-sm text-slate-600 dark:text-slate-400">Choose a set for 50 very hard situational and identification questions, one at a time.</p>}
       <div className={match ? undefined : `rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]${!error && !eligible ? " min-h-32" : ""}`}>
-        {error ? (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>
-        ) : !eligible ? (
-          <ListSkeleton label="Loading study sets…" />
-        ) : eligible.length === 0 ? (
+        {showLoading ? <PracticePickerSkeleton /> : error ? (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error} <button type="button" className="min-h-11 font-semibold underline" onClick={() => { setError(""); setRetry(n => n + 1); }}>Try again</button></p>
+        ) : !eligible ? null : eligible.length === 0 ? (
           <>
             <p className="text-sm text-slate-600 dark:text-slate-300">{match ? "Add at least three cards with distinct terms and definitions to play Match." : mock
               ? "Add study notes or flashcards to a set before generating a Mock Test."
@@ -66,7 +66,7 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
             </button>
           </>
         ) : (
-          <form onSubmit={startTest} className="space-y-4">
+          <form onSubmit={startTest} className="skeleton-content space-y-4">
             <label htmlFor="practice-deck" className="block text-sm font-medium">Choose a study set</label>
             <select id="practice-deck" required value={deckId} onChange={(event) => setDeckId(event.target.value)}
               className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-[#0B0E17]">
@@ -84,4 +84,9 @@ export function PracticeTestView({ onNavigate, mode = "test" }: {
       </div>
     </section>
   );
+}
+
+
+function PracticePickerSkeleton() {
+  return <SkeletonFrame label="Loading study sets" className="space-y-4"><Skeleton variant="text" className="h-5 w-36" /><Skeleton variant="rect" className="h-[52px] w-full" /><Skeleton variant="rect" className="h-11 w-36" /></SkeletonFrame>;
 }

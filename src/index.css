@@ -229,3 +229,29 @@ html:has(#study-panel-test:not([hidden]) .assessment-progress),
     overflow-y: auto;
   }
 }
+
+.skeleton-frame {
+  animation: skeleton-reveal 120ms 150ms both;
+}
+.skeleton-block {
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+@keyframes skeleton-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes skeleton-pulse {
+  50% { opacity: .55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block { animation: none; }
+  .skeleton-frame { animation-duration: 1ms; }
+}
+html[data-reduce-motion="true"] .skeleton-block { animation: none !important; }
+html[data-reduce-motion="true"] .skeleton-frame {
+  animation-delay: 150ms !important;
+}
+.skeleton-content { animation: skeleton-reveal 140ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .skeleton-content { animation: none; } }
+.dark .profile-art .skeleton-block { background: #1C2336; }
+html:not(.dark) .profile-art .skeleton-block { background: var(--color-slate-200); }

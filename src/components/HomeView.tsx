@@ -1,8 +1,13 @@
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText, Layers, Plus, Sparkles } from "lucide-react";
 import type { JumpBackInItem, RecentActivityItem } from "@/src/types/api";
 import { assessmentPath } from "@/src/lib/assessmentRoutes";
 
+const carouselLayout = "flex snap-x snap-mandatory scroll-px-0.5 gap-4 overflow-x-auto px-0.5 pb-1 [scrollbar-width:none]";
+const jumpBackCard = "flex min-w-0 shrink-0 basis-full snap-start flex-col justify-between sm:min-w-[290px] sm:max-w-[380px] sm:flex-1 sm:basis-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]";
+const recentGrid = "grid gap-3 sm:grid-cols-2";
+const recentCard = "flex w-full min-w-0 items-center gap-3.5 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#141926]";
 interface HomeViewProps {
   onNavigate: (path: string) => void;
   onOpenGenerate: () => void;
@@ -12,6 +17,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
   const [jumpBackIn, setJumpBackIn] = useState<JumpBackInItem[]>([]);
   const [recents, setRecents] = useState<RecentActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const showLoading = useSkeletonLoading(loading);
   const [retry, setRetry] = useState(0);
   const [errorMessage, setErrorMessage] = useState("");
   const [carouselEdges, setCarouselEdges] = useState({ previous: false, next: false });
@@ -65,7 +71,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
       observer.disconnect();
       carousel.removeEventListener("scroll", update);
     };
-  }, [loading, jumpBackIn]);
+  }, [showLoading, jumpBackIn]);
 
   function scrollCarousel(direction: -1 | 1) {
     const carousel = carouselRef.current;
@@ -78,7 +84,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
 
   return (
     <div className="space-y-8">
-      {errorMessage ? (
+      {!showLoading && errorMessage ? (
         <div
           role="alert"
           className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
@@ -88,7 +94,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
       ) : null}
 
       <section aria-labelledby="jump-back-heading" className="space-y-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex min-h-10 items-center justify-between gap-4">
           <h1 id="jump-back-heading" className="text-2xl font-bold tracking-tight">
             Jump back in
           </h1>
@@ -117,12 +123,9 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
           ) : null}
         </div>
 
-        {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="h-44 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-            <div className="h-44 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-          </div>
-        ) : jumpBackIn.length === 0 ? (
+        {showLoading ? (
+          <JumpBackSkeleton />
+        ) : errorMessage ? null : jumpBackIn.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 sm:p-8 dark:border-slate-800 dark:bg-[#141926]">
             <h2 className="text-lg font-bold">Start building your study library</h2>
             <p className="mt-1 max-w-xl text-sm text-slate-600 dark:text-slate-400">
@@ -150,12 +153,12 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
         ) : (
           <div
             ref={carouselRef}
-            className="flex snap-x snap-mandatory scroll-px-0.5 gap-4 overflow-x-auto px-0.5 pb-1 [scrollbar-width:none]"
+            className={carouselLayout + " skeleton-content"}
           >
             {jumpBackIn.map((item) => (
               <article
                 key={item.id}
-                className="flex min-w-0 shrink-0 basis-full snap-start flex-col justify-between sm:min-w-[290px] sm:max-w-[380px] sm:flex-1 sm:basis-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-[#141926]"
+                className={jumpBackCard}
               >
                 <div>
                   <h2 className="line-clamp-2 wrap-anywhere text-lg font-bold leading-snug text-slate-900 dark:text-white">
@@ -216,19 +219,14 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
           ) : null}
         </div>
 
-        {loading ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="h-16 animate-pulse rounded-xl bg-slate-200 dark:bg-[#141926]" />
-            <div className="h-16 animate-pulse rounded-xl bg-slate-200 dark:bg-[#141926]" />
-            <div className="h-16 animate-pulse rounded-xl bg-slate-200 dark:bg-[#141926]" />
-            <div className="h-16 animate-pulse rounded-xl bg-slate-200 dark:bg-[#141926]" />
-          </div>
-        ) : recents.length === 0 ? (
+        {showLoading ? (
+          <RecentSkeleton />
+        ) : errorMessage ? null : recents.length === 0 ? (
           <p className="text-sm text-slate-600 dark:text-slate-400">
             Recent flashcard sets and study guides will appear here once created.
           </p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={recentGrid + " skeleton-content"}>
             {recents.map((item) => (
               <button
                 key={`${item.kind}-${item.id}`}
@@ -236,7 +234,7 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
                 onClick={() =>
                   onNavigate(item.kind === "set" ? `/sets/${item.id}` : `/guides/${item.id}`)
                 }
-                className="flex w-full min-w-0 items-center gap-3.5 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-[#5B6CFA]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:border-slate-800 dark:bg-[#141926] dark:hover:bg-[#1C2336]"
+                className={recentCard + " text-left transition hover:border-[#5B6CFA]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] dark:hover:bg-[#1C2336]"}
               >
                 <div
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
@@ -273,4 +271,28 @@ export function HomeView({ onNavigate, onOpenGenerate }: HomeViewProps) {
       </section>
     </div>
   );
+}
+
+function JumpBackSkeleton() {
+  return <SkeletonFrame label="Loading recent study sets" className={carouselLayout}>
+    {Array.from({ length: 3 }, (_, index) => <article key={index} className={jumpBackCard}>
+      <div>
+        <Skeleton className="h-[1.55rem] w-3/4" />
+        <Skeleton className="mt-2 h-5 w-2/3" />
+      </div>
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <Skeleton variant="rect" className="h-9 w-24 rounded-full" />
+        <Skeleton className="h-4 w-12" />
+      </div>
+    </article>)}</SkeletonFrame>;
+}
+function RecentSkeleton() {
+  return <SkeletonFrame label="Loading recent activity" className={recentGrid}>
+    {Array.from({ length: 6 }, (_, index) => <div key={index} className={recentCard}>
+      <Skeleton variant="rect" className="size-10" />
+      <div className="min-w-0 flex-1">
+        <Skeleton className="h-5 w-3/4" />
+        <Skeleton className="mt-0.5 h-4 w-1/2" />
+      </div>
+    </div>)}</SkeletonFrame>;
 }

@@ -1,4 +1,4 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { Bell, Check, ClipboardCheck, Sparkles, TriangleAlert } from "lucide-react";
 import type { NotificationInbox } from "@/src/types/api";
 
@@ -18,6 +18,7 @@ const icons = { quiz: ClipboardCheck, "generation-saved": Sparkles, "generation-
 
 export function NotificationsView({ inbox, error, saving, onRefresh, onMarkRead, onOpenSet, onOpenGenerate }: NotificationsViewProps) {
   const unreadIds = inbox?.notifications.filter(({ read }) => !read).map(({ id }) => id) ?? [];
+  const showLoading = useSkeletonLoading(!inbox && !error);
 
   return (
     <section aria-labelledby="notifications-heading" className="space-y-5">
@@ -33,14 +34,14 @@ export function NotificationsView({ inbox, error, saving, onRefresh, onMarkRead,
         )}
       </header>
 
-      {error && (
+      {!showLoading && error && (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
           {error}{" "}
           <button type="button" onClick={onRefresh} className="ml-1 min-h-11 font-semibold underline">Try again</button>
         </div>
       )}
-      {!inbox && !error && <ListSkeleton label="Loading notifications…" />}
-      {inbox?.notifications.length === 0 && (
+      {showLoading && <NotificationsSkeleton />}
+      {!showLoading && inbox?.notifications.length === 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
           <Bell aria-hidden="true" className="mb-3 size-5 text-indigo-600 dark:text-indigo-300" />
           <h2 className="font-semibold">No notifications yet</h2>
@@ -48,8 +49,8 @@ export function NotificationsView({ inbox, error, saving, onRefresh, onMarkRead,
           <a href="/library" className="mt-3 inline-flex min-h-11 items-center font-semibold text-sm text-indigo-700 dark:text-indigo-300">Browse your library</a>
         </div>
       )}
-      {inbox && inbox.notifications.length > 0 && (
-        <ul className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-[#141926]">
+      {!showLoading && inbox && inbox.notifications.length > 0 && (
+        <ul className="skeleton-content divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-[#141926]">
           {inbox.notifications.map(({ id, kind, title, description, createdAt, read, setId, assessmentMode }) => {
             const Icon = icons[kind];
             return (
@@ -79,4 +80,18 @@ export function NotificationsView({ inbox, error, saving, onRefresh, onMarkRead,
       )}
     </section>
   );
+}
+
+
+function NotificationsSkeleton() {
+  return <SkeletonFrame label="Loading notifications" className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#141926] dark:divide-slate-800">
+    {Array.from({ length: 4 }, (_, index) => <div key={index} className="flex gap-3 px-4 py-3">
+      <Skeleton className="mt-1 size-5" />
+      <div className="min-w-0 flex-1">
+        <Skeleton className="h-5 w-2/3" />
+        <Skeleton className="mt-1 h-5 w-full" />
+        <Skeleton className="mt-1 h-4 w-32" />
+        <Skeleton className="mt-1.5 h-11 w-28" />
+      </div>
+    </div>)}</SkeletonFrame>;
 }

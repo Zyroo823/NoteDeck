@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonFrame } from "./Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Maximize2, Minimize2, RotateCcw, Shuffle } from "lucide-react";
 import { shuffleCards, type StudyCardItem } from "@/src/lib/studyLogic";
@@ -227,4 +228,32 @@ export function FlashcardViewer({ cards, preferences }: FlashcardViewerProps) {
   );
 
   return viewerContent;
+}
+
+export function FlashcardViewerSkeleton() {
+  return <SkeletonFrame label="Loading flashcards" className="space-y-4">
+    <div className="flex w-fit flex-wrap items-center gap-2">
+      <Skeleton className="h-5 w-16" />
+      <Skeleton variant="rect" className="h-[52px] w-36" />
+    </div>
+    <div className="perspective-1000 mx-auto flex w-full flex-1 flex-col justify-center">
+      <div className="relative grid min-h-[clamp(200px,36dvh,260px)] w-full place-items-center rounded-3xl border border-slate-200 bg-white text-center shadow-sm sm:min-h-[340px] dark:border-slate-800 dark:bg-[#1E2538]">
+        <Skeleton className="absolute left-4 top-4 h-4 w-12 sm:left-6" />
+        <Skeleton className="absolute right-4 top-4 h-4 w-20 sm:right-6" />
+        <Skeleton className="h-9 w-1/2" />
+      </div>
+    </div>
+    <div className="mx-auto flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-3 sm:gap-4">
+      <Skeleton variant="rect" className="h-11 w-11 sm:w-24" />
+      <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+        <Skeleton variant="circle" className="size-11" />
+        <Skeleton className="h-5 w-12 sm:w-[4.5rem]" />
+        <Skeleton variant="circle" className="size-11" />
+      </div>
+      <div className="flex items-center gap-2">
+        <Skeleton variant="rect" className="size-11" />
+        <Skeleton variant="rect" className="size-11" />
+      </div>
+    </div>
+  </SkeletonFrame>;
 }

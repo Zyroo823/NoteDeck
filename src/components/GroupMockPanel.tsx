@@ -1,6 +1,6 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { assessmentStyles, FocusedMockTestView } from "./AssessmentViews";
+import { assessmentStyles, FocusedMockTestView, AssessmentQuestionsSkeleton } from "./AssessmentViews";
 import { MIN_IDENTIFICATION_TERMS, MOCK_QUESTIONS, MOCK_TEST_TYPES, MOCK_TEST_TYPE_LABELS, type MockTestType } from "@/src/lib/quizFormat";
 import { GROUP_MOCK_BONUSES, GROUP_MOCK_MAX_MINUTES, GROUP_MOCK_MIN_PLAYERS, type GroupMockAction, type GroupMockView } from "@/src/types/groupMock";
 import type { LibrarySetSummary } from "@/src/types/api";
@@ -34,6 +34,7 @@ function GroupMockSetup({ create, cancel, busy }: {
   busy: boolean;
 }) {
   const [sets, setSets] = useState<LibrarySetSummary[]>();
+  const [setupRetry, setSetupRetry] = useState(0);
   const [error, setError] = useState("");
   const [setId, setSetId] = useState("");
   const [type, setType] = useState<MockTestType>("mixed");
@@ -45,7 +46,7 @@ function GroupMockSetup({ create, cancel, busy }: {
       .then(({ sets }) => { if (!signal.aborted) setSets(sets.filter(set => set.canMockTest)); })
       .catch((error: unknown) => { if (!signal.aborted) setError(failure(error)); });
     return () => controller.abort();
-  }, []);
+  }, [setupRetry]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,7 +54,7 @@ function GroupMockSetup({ create, cancel, busy }: {
   }
 
   return <form className="space-y-3" onSubmit={submit}>
-    {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+    {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error} <button type="button" className="font-semibold underline" onClick={() => { setError(""); setSetupRetry(n => n + 1); }}>Try again</button></p>}
     {sets?.length === 0 && <p className={`text-sm ${muted}`}>Add a study set with flashcards or notes before opening a lobby.</p>}
     <label className="block text-sm font-medium">Study set
       <select className={`mt-1 ${field}`} value={setId} onChange={event => setSetId(event.target.value)} disabled={busy} required>
@@ -109,13 +110,15 @@ function GroupMockPlay({ url, roundId, act, busy }: {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const showQuestionsLoading = useSkeletonLoading(!questions && !error);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     void groupRequest<{ round: GroupMockView | null }>(`${url}?questions=1`, signal)
       .then(({ round }) => {
-        if (signal.aborted || round?.id !== roundId) return;
+        if (signal.aborted) return;
+        if (round?.id !== roundId || !round.questions?.length) { setError("Questions are no longer available. Try again."); return; }
         if (round.questions) {
           setQuestions(round.questions);
           setError("");
@@ -125,10 +128,11 @@ function GroupMockPlay({ url, roundId, act, busy }: {
     return () => controller.abort();
   }, [url, roundId, retry]);
 
+  if (showQuestionsLoading) return <AssessmentQuestionsSkeleton />;
   if (!questions) return error ? <div role="alert" className="text-sm">
     <p>{error}</p>
-    <button type="button" className={secondary} onClick={() => setRetry(value => value + 1)}>Retry loading questions</button>
-  </div> : <ListSkeleton label="Loading questions…" />;
+    <button type="button" className={secondary} onClick={() => { setError(""); setRetry(value => value + 1); }}>Retry loading questions</button>
+  </div> : null;
 
   return <div className="space-y-3">
     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
@@ -150,6 +154,8 @@ export function GroupMockPanel({ url, isOwner, active }: { url: string; isOwner:
   const [round, setRound] = useState<GroupMockView | null>();
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
+  const [pollRetry, setPollRetry] = useState(0);
+  const showRoundLoading = useSkeletonLoading(active && round === undefined && !pollError);
   const [busy, setBusy] = useState(false);
   const [setup, setSetup] = useState(false);
   const activeMutation = useRef<AbortController | null>(null);
@@ -184,7 +190,7 @@ export function GroupMockPanel({ url, isOwner, active }: { url: string; isOwner:
       controller.abort();
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [url, active]);
+  }, [url, active, pollRetry]);
 
   useEffect(() => () => activeMutation.current?.abort(), [url]);
 
@@ -218,9 +224,9 @@ export function GroupMockPanel({ url, isOwner, active }: { url: string; isOwner:
 
   return <section aria-label="Group Mock Test" className={`${panel} space-y-4`}>
     <h2 className="text-lg font-semibold">Group Mock Test</h2>
-    {(error || pollError) && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error || pollError}</p>}
-    {round === undefined && !pollError && <ListSkeleton label="Loading group Mock Test…" />}
-    {setup && (!round || round.status === "closed") ? <GroupMockSetup create={act} cancel={() => setSetup(false)} busy={busy} /> : <>
+    {!showRoundLoading && (error || pollError) && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error || pollError} {pollError && <button type="button" className="font-semibold underline" onClick={() => { setPollError(""); setPollRetry(n => n + 1); }}>Try again</button>}</p>}
+    {showRoundLoading && <GroupRoundSkeleton isOwner={isOwner} />}
+    {!showRoundLoading && (setup && (!round || round.status === "closed") ? <GroupMockSetup create={act} cancel={() => setSetup(false)} busy={busy} /> : <>
       {round === null && <p className={`text-sm ${muted}`}>{isOwner ? "Open a lobby to invite members to a timed quiz." : "The group owner can open a lobby for everyone to join."}</p>}
       {round && <>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -266,6 +272,10 @@ export function GroupMockPanel({ url, isOwner, active }: { url: string; isOwner:
       </>}
       {isOwner && (round === null || round?.status === "closed") &&
         <button className={primary} type="button" onClick={() => { setError(""); setSetup(true); }}>{round ? "Set up another round" : "Set up a round"}</button>}
-    </>}
+    </>)}
   </section>;
+}
+
+function GroupRoundSkeleton({ isOwner }: { isOwner: boolean }) {
+  return <SkeletonFrame label="Loading group Mock Test" className="space-y-4"><div className="space-y-1"><Skeleton className="h-5 w-3/4" />{!isOwner && <Skeleton className="h-5 w-1/2 sm:hidden" />}</div>{isOwner && <Skeleton variant="rect" className="h-11 w-36" />}</SkeletonFrame>;
 }

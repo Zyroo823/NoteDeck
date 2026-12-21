@@ -1,4 +1,4 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useState } from "react";
 import { Flag, RefreshCw } from "lucide-react";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -11,6 +11,7 @@ const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounde
 export function GroupChatReports() {
   const [reports, setReports] = useState<GroupMessageReport[]>();
   const [error, setError] = useState("");
+  const showLoading = useSkeletonLoading(!reports && !error);
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<GroupMessageReport>();
@@ -19,7 +20,7 @@ export function GroupChatReports() {
     const controller = new AbortController();
     void fetch(reportsUrl, { signal: controller.signal }).then(async response => {
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Could not load reports.");
+      if (!response.ok || !Array.isArray(data.reports)) throw new Error(data.error ?? "Could not load reports.");
       if (!controller.signal.aborted) { setReports(data.reports); setError(""); }
     }).catch(err => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
@@ -47,12 +48,12 @@ export function GroupChatReports() {
   return <section aria-labelledby="chat-reports-heading" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#141926] sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="chat-reports-heading" className="flex items-center gap-2 font-semibold"><Flag className="size-4 text-indigo-600 dark:text-indigo-300" aria-hidden="true" /> Group chat reports {reports ? `(${reports.length})` : ""}</h2>
-      <button type="button" className={secondary} disabled={busy} onClick={() => setRefresh(value => value + 1)}><RefreshCw className="size-4" aria-hidden="true" /> Refresh reports</button>
+      <button type="button" className={secondary} disabled={busy} onClick={() => { setError(""); setRefresh(value => value + 1); }}><RefreshCw className="size-4" aria-hidden="true" /> Refresh reports</button>
     </div>
-    {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-    {!reports && !error && <ListSkeleton label="Loading reports…" />}
-    {reports?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">No messages awaiting review.</p>}
-    {reports?.map(report => <article key={report.messageId} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+    {!showLoading && error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+    {showLoading && <ReportsSkeleton />}
+    {!showLoading && reports?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">No messages awaiting review.</p>}
+    {!showLoading && reports?.map(report => <article key={report.messageId} className="skeleton-content space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400"><span>{publicText(report.groupName)} · {publicText(report.senderName)}</span><span>{report.reportCount} {report.reportCount === 1 ? "report" : "reports"} · <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString()}</time></span></div>
       <p className="wrap-anywhere whitespace-pre-wrap text-sm">{publicText(report.text)}</p>
       <div className="flex flex-wrap gap-2">
@@ -63,4 +64,8 @@ export function GroupChatReports() {
     <ConfirmDialog open={Boolean(selected)} loading={busy} title="Remove reported message?" message="The message will be marked as deleted for everyone in the group chat."
       confirmLabel="Remove message" onCancel={() => setSelected(undefined)} onConfirm={() => { if (selected) void review(selected, "delete"); }} />
   </section>;
+}
+
+function ReportsSkeleton() {
+  return <SkeletonFrame label="Loading group chat reports"><Skeleton className="h-5 w-48 max-w-full" /></SkeletonFrame>;
 }

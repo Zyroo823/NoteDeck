@@ -1,7 +1,7 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useState } from "react";
 import { PracticeTestView } from "@/src/components/PracticeTestView";
-import { AssessmentSession } from "@/src/components/TestMode";
+import { AssessmentSession, AssessmentOptionsSkeleton } from "@/src/components/TestMode";
 import { mockTestPath } from "@/src/lib/assessmentRoutes";
 import type { StudySetDetail } from "@/src/types/api";
 import type { AccountSettings } from "@/src/lib/schemas";
@@ -26,6 +26,7 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
 }) {
   const [set, setSet] = useState<StudySetDetail["set"]>();
   const [error, setError] = useState("");
+  const showLoading = useSkeletonLoading((!set || !preferences) && !error);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -51,7 +52,8 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
 
   return <div className="mx-auto max-w-3xl space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h1 className="min-w-0 wrap-anywhere text-2xl font-bold">{set?.title ?? "Mock Test"}</h1>
+      {!set && showLoading ? <SkeletonFrame label="Loading set title" className="min-w-0"><Skeleton className="h-8 w-36 max-w-full" /></SkeletonFrame> : <h1 className="min-w-0 wrap-anywhere text-2xl font-bold">{set?.title ?? "Mock Test"}</h1>}
+      {!set && showLoading && <SkeletonFrame label="Loading visibility control"><Skeleton variant="rect" className="h-11 w-[10.5rem]" /></SkeletonFrame>}
       {set && <PublishControl setId={setId} kind="mock" initial={set.publications?.mock} initialLikes={set.publicLikes?.mock} ready={Boolean(set.readyMockTypes?.length || set.mockQuizReady)}
         onSaved={(publication, likes) => setSet(previous => previous && ({ ...previous, publications: { ...previous.publications, mock: publication }, publicLikes: { ...previous.publicLikes, mock: likes } }))} />}
       <button type="button" onClick={() => onNavigate(mockTestPath)}
@@ -60,7 +62,7 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
       </button>
     </div>
     {set?.savedFrom && <p className="wrap-anywhere text-sm text-slate-600 dark:text-slate-400">Saved from {set.savedFrom.ownerName}</p>}
-    {error ? (
+    {showLoading ? <AssessmentOptionsSkeleton mock /> : error ? (
       <div className="space-y-2 text-sm">
         <p role="alert">{error}</p>
         <button type="button" onClick={() => { setError(""); setRetry(count => count + 1); }}
@@ -70,7 +72,7 @@ function ActivityAttempt({ setId, onNavigate, onAttemptSaved, preferences }: {
       <AssessmentSession setId={set.id} title={set.title} active mode="mock" readyBank={set.mockQuizReady} mockConfig={set} savedMock={set.savedFrom?.kind === "mock"}
         preferences={preferences} onBankPrepared={() => setRetry(count => count + 1)} onAttemptSaved={onAttemptSaved} />
     ) : (
-      <ListSkeleton label="Loading study set…" />
+      <AssessmentOptionsSkeleton mock />
     )}
   </div>;
 }

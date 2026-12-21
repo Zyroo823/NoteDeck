@@ -1,16 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, TriangleAlert, WifiOff, X } from "lucide-react";
 
-export function ListSkeleton({ label, rows = 3 }: { label: string; rows?: number }) {
-  return <div role="status" className="space-y-3 rounded-xl p-2">
-    <span className="sr-only">{label}</span>
-    {Array.from({ length: rows }, (_, index) => <div key={index} aria-hidden="true" className="flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 p-3 motion-safe:animate-pulse dark:border-slate-800">
-      <span className="size-9 shrink-0 rounded-lg bg-slate-200 dark:bg-[#1C2336]" />
-      <span className="flex flex-1 flex-col gap-2"><span className="h-3 w-2/3 rounded bg-slate-200 dark:bg-[#1C2336]" /><span className="h-2 w-1/3 rounded bg-slate-100 dark:bg-slate-800" /></span>
-    </div>)}
-  </div>;
-}
-
 type Toast = { message: string; error: boolean };
 export function notify(message: string, error = false) {
   window.dispatchEvent(new CustomEvent<Toast>("notedeck-toast", { detail: { message, error } }));

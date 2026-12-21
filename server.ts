@@ -1,3 +1,4 @@
+import { materialKinds } from "./src/types/discovery";
 import { resolveEquipped } from "./src/lib/cosmeticCatalog";
 import "dotenv/config";
 import crypto from "node:crypto";
@@ -1384,7 +1385,14 @@ export function createApiApp() {
   app.get("/api/discovery/users/:id", requireAuth, discoveryLimit, route(async (req: AuthedRequest, res) => {
     const owner = req.db!.users.find(user => user.id === req.params.id && !user.suspended);
     if (!owner) return res.status(404).json({ error: "Profile is unavailable." });
-    return res.set("Cache-Control", "private, no-store").json(publicProfilePage(req.db!, owner, req.userId!));
+    const page = publicProfilePage(req.db!, owner, req.userId!);
+    const { materials, ...header } = page;
+    const section = req.query.section;
+    if (section === "header") {
+      const materialCounts = Object.fromEntries(materialKinds.map(kind => [kind, materials.filter(item => item.kind === kind).length]));
+      return res.set("Cache-Control", "private, no-store").json({ ...header, materialCounts });
+    }
+    return res.set("Cache-Control", "private, no-store").json(section === "materials" ? { materials } : page);
   }));
   app.get("/api/discovery/users/:id/avatar", requireAuth, route(async (req: AuthedRequest, res) => {
     const owner = req.db!.users.find(user => user.id === req.params.id && !user.suspended);

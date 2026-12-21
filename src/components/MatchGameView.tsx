@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CircleCheck, CircleStar, Gamepad2, X } from "lucide-react";
 import { COMBO_CAP, scoreMove, startingScore } from "../lib/matchScoring";
@@ -18,6 +19,7 @@ export function MatchGameView({ setId, onBack }: { setId: string; onBack: () => 
   const [game, setGame] = useState<Game>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const showLoading = useSkeletonLoading(!game && !error);
 
 
   useEffect(() => {
@@ -40,6 +42,7 @@ export function MatchGameView({ setId, onBack }: { setId: string; onBack: () => 
     return () => controller.abort();
   }, [setId, retry]);
 
+  if (showLoading) return <MatchBoardSkeleton />;
   if (game) return <MatchRound key={game.roundId} game={game} onReplay={() => { setGame(undefined); setRetry(n => n + 1); }} onBack={onBack} />;
   return <main className="match-stage dark match-center">
     <section className="match-card">
@@ -279,4 +282,29 @@ function MatchRound({ game, onReplay, onBack }: { game: Game; onReplay: () => vo
     <ConfirmDialog open={confirmExit} title="Leave this round?" message="Your progress in this round will be lost."
       confirmLabel="Leave round" cancelLabel="Keep playing" tone="standard" onCancel={() => setConfirmExit(false)} onConfirm={onBack} />
   </main>;
+}
+
+function MatchBoardSkeleton() {
+  return <SkeletonFrame as="main" label="Loading Match" className="match-stage dark">
+    <header className="match-bar">
+      <div className="match-heading">
+        <h1>
+          <Gamepad2 aria-hidden="true" size={21} /> Match</h1>
+        <Skeleton className="h-5 w-12" />
+      </div>
+      <Skeleton className="h-8 w-24" />
+      <div className="match-tools">
+        <Skeleton className="h-8 w-16" />
+        <Skeleton variant="rect" className="size-11" />
+      </div>
+    </header>
+    <div className="match-track" />
+    <div className="match-feedback-row">
+      <Skeleton className="h-5 w-48" />
+    </div>
+    <div className="match-grid">
+      {Array.from({ length: 12 }, (_, index) => <div key={index} className="match-tile place-items-center">
+        <Skeleton className="h-5 w-2/3" />
+      </div>)}</div>
+  </SkeletonFrame>;
 }

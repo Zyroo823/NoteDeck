@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useState } from "react";
 import { Layers, Pencil, Plus, Trash2 } from "lucide-react";
 import { updateGuideSchema, type StudyGuideConcept } from "@/src/lib/schemas";
@@ -5,6 +6,7 @@ import { SafeMarkdownText } from "@/src/components/SafeMarkdownText";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import type { StudyGuideDetail } from "@/src/types/api";
 
+const guidePanel = "rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]";
 interface StudyGuideViewProps {
   guideId: string;
   onNavigate: (path: string) => void;
@@ -13,6 +15,8 @@ interface StudyGuideViewProps {
 export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
   const [guide, setGuide] = useState<StudyGuideDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const showLoading = useSkeletonLoading(loading);
+  const [retry, setRetry] = useState(0);
   const [errorMessage, setErrorMessage] = useState("");
 
   // Edit mode state
@@ -56,7 +60,7 @@ export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
     return () => {
       active = false;
     };
-  }, [guideId]);
+  }, [guideId, retry]);
 
   async function handleSave() {
     setErrorMessage("");
@@ -121,12 +125,9 @@ export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
     }
   }
 
-  if (loading) {
+  if (showLoading) {
     return (
-      <div className="mx-auto max-w-4xl space-y-6">
-        <div className="h-12 w-72 animate-pulse rounded-xl bg-slate-200 dark:bg-[#141926]" />
-        <div className="h-44 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-      </div>
+      <StudyGuideSkeleton />
     );
   }
 
@@ -136,6 +137,7 @@ export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
         <p className="text-sm font-medium text-red-700 dark:text-red-300">
           {errorMessage || "Study guide not found."}
         </p>
+        <button type="button" onClick={() => { setLoading(true); setRetry(n => n + 1); }} className="mr-2 mt-4 rounded-xl bg-[#494bd2] px-4 py-2 text-sm font-semibold text-white">Try again</button>
         <button
           type="button"
           onClick={() => onNavigate("/library")}
@@ -148,7 +150,7 @@ export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="skeleton-content mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-[#2DD4BF]">Study guide</p>
@@ -334,7 +336,7 @@ export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
         </div>
       ) : (
         <div className="space-y-6">
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+          <section className={guidePanel}>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">Summary</h2>
             <p className="mt-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
               <SafeMarkdownText text={guide.content.summary} />
@@ -347,7 +349,7 @@ export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
               {guide.content.key_concepts.map((concept, idx) => (
                 <div
                   key={idx}
-                  className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]"
+                  className={guidePanel}
                 >
                   <h3 className="text-base font-bold text-slate-900 dark:text-white">
                     {concept.heading}
@@ -365,7 +367,7 @@ export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
           </section>
 
           {guide.content.important_terms.length > 0 ? (
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#141926]">
+            <section className={guidePanel}>
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
                 Important terms
               </h2>
@@ -395,4 +397,34 @@ export function StudyGuideView({ guideId, onNavigate }: StudyGuideViewProps) {
       />
     </div>
   );
+}
+
+function StudyGuideSkeleton() {
+  return <SkeletonFrame label="Loading study guide" className="mx-auto max-w-4xl space-y-6">
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="min-w-0 flex-1">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="mt-1 h-8 w-48 sm:h-9" />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Skeleton variant="rect" className="h-10 w-28" />
+        <Skeleton variant="rect" className="h-10 w-16" />
+        <Skeleton variant="rect" className="h-10 w-20" />
+      </div>
+    </div>
+    <section className={guidePanel}>
+      <Skeleton className="h-6 w-24" />
+      <Skeleton className="mt-2.5 h-[1.4rem] w-full" />
+      <Skeleton className="mt-1 h-[1.4rem] w-4/5" />
+    </section>
+    <section className="space-y-4">
+      <Skeleton className="h-6 w-28" />
+      {Array.from({ length: 3 }, (_, index) => <article key={index} className={guidePanel}>
+        <Skeleton className="h-6 w-1/2" />
+        <div className="mt-3 space-y-2 pl-5">
+          <Skeleton className="h-[1.4rem] w-full" />
+          <Skeleton className="h-[1.4rem] w-4/5" />
+        </div>
+      </article>)}</section>
+  </SkeletonFrame>;
 }

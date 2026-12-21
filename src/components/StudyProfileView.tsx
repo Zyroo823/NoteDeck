@@ -1,8 +1,8 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import { ProfileArtwork } from "./ProfileArtwork";
-import { RewardShop } from "./RewardShop";
+import { RewardShop, RewardShopSkeleton } from "./RewardShop";
 import { ProfilePhotoEditor } from "./ProfilePhotoEditor";
 import type { AuthUser } from "../types/api";
 import type { Cosmetic, EquippedCosmetics, PointTransaction, StudyProfile } from "@/src/types/wallet";
@@ -25,6 +25,7 @@ export function StudyProfileView({ user, onUserUpdated, onAppearanceChange }: {
 }) {
   const [profile, setProfile] = useState<StudyProfile>();
   const [error, setError] = useState("");
+  const showLoading = useSkeletonLoading(!profile && !error);
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState(false);
@@ -88,12 +89,13 @@ export function StudyProfileView({ user, onUserUpdated, onAppearanceChange }: {
     }
   }
 
+  if (showLoading) return <StudyProfileSkeleton hasPhoto={Boolean(user.avatarUrl)} />;
   if (!profile) return <section className="space-y-3">
     <h1 className="text-2xl font-bold">Study profile</h1>
     {error ? <div className="space-y-2">
       <p role="alert">{error}</p>
       <button type="button" className={button} onClick={() => { setError(""); setRetry(count => count + 1); }}>Try again</button>
-    </div> : <ListSkeleton label="Loading your profile…" />}
+    </div> : null}
   </section>;
 
   const { wallet, equipped, name } = profile;
@@ -103,7 +105,7 @@ export function StudyProfileView({ user, onUserUpdated, onAppearanceChange }: {
   function closePreview() {
     setPreviewId(undefined);
   }
-  return <div className="mx-auto max-w-4xl space-y-6">
+  return <div className="skeleton-content mx-auto max-w-4xl space-y-6">
     <section className={`scroll-mt-20 overflow-hidden ${panel}`} aria-labelledby="profile-name">
       <ProfileArtwork name={name} equipped={appearance} avatarUrl={preview?.kind === "avatar" ? undefined : user.avatarUrl} />
       <div className="flex flex-wrap items-end justify-between gap-4 px-6 pt-2 pb-5">
@@ -177,4 +179,26 @@ export function StudyProfileView({ user, onUserUpdated, onAppearanceChange }: {
       }}
       onCancel={() => setConfirmItem(undefined)} />
   </div>;
+}
+
+function StudyProfileSkeleton({ hasPhoto }: { hasPhoto: boolean }) {
+  return <SkeletonFrame label="Loading your profile" className="mx-auto max-w-4xl space-y-6">
+    <section className={`scroll-mt-20 overflow-hidden ${panel}`}>
+      <div className="profile-art"><Skeleton variant="rect" className="profile-landscape w-full" /><Skeleton variant="circle" className="profile-portrait" /></div>
+      <div className="flex flex-wrap items-end justify-between gap-4 px-6 pt-2 pb-5">
+        <div className="min-w-0"><Skeleton className="h-8 w-40" /><Skeleton className="mt-1 h-5 w-56 max-w-full" /></div>
+        <div><Skeleton className="h-5 w-36" /><Skeleton className="h-7 w-20" /></div>
+      </div>
+      <div className="border-t border-slate-200 px-4 py-5 sm:px-6 dark:border-slate-800">
+        <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+          <Skeleton variant="circle" className="size-16" />
+          <div className="min-w-0 flex-1 space-y-2"><div className="flex flex-wrap gap-2">
+              <Skeleton variant="rect" className="h-11 w-36" />{hasPhoto && <Skeleton variant="rect" className="h-11 w-36" />}
+            </div><Skeleton className="h-5 w-3/4" /></div>
+        </div>
+      </div>
+    </section>
+    <RewardShopSkeleton />
+    <section className={`p-4 sm:p-6 ${panel}`}><Skeleton className="h-7 w-32" /><Skeleton className="mt-2 h-5 w-3/4" /></section>
+  </SkeletonFrame>;
 }

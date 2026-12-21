@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "../Skeleton";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, Flag, Pause, Play } from "lucide-react";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -27,6 +28,7 @@ interface StageProps {
 
 export default function SprintStage({ setPath, onNavigate, guardHistory }: StageProps) {
   const [phase, setPhase] = useState<Phase>("loading");
+  const showLoading = useSkeletonLoading(phase === "loading");
   const [deck, setDeck] = useState<{ title: string; signature: string; eligibility: SprintEligibility } | null>(null);
   const [message, setMessage] = useState("");
   const [signIn, setSignIn] = useState(false);
@@ -207,7 +209,7 @@ export default function SprintStage({ setPath, onNavigate, guardHistory }: Stage
           <div className="sprint-copy">
             <div className="sprint-line"><i aria-hidden="true" /> Campus Line</div>
             <h1 ref={menuTitle} tabIndex={-1}>Study Sprint</h1>
-            {phase === "loading" ? <p>Loading study set…</p> : phase === "error" ? <>
+            {showLoading ? <SprintTicketSkeleton /> : phase === "error" ? <>
               <p role="alert">{message}</p><div className="sprint-actions"><button className="sprint-primary" onClick={() => signIn ? window.location.reload() : void loadSet(false)} disabled={busy}>{signIn ? "Sign in again" : "Try again"}</button><button onClick={() => onNavigate(picker)}>Choose a set</button></div>
             </> : deck && <>
               <p className="sprint-set">{deck.title}</p>
@@ -231,4 +233,16 @@ export default function SprintStage({ setPath, onNavigate, guardHistory }: Stage
       message="Your current run and answers will be lost." confirmLabel={confirm === "restart" ? "Restart run" : "Leave run"}
       cancelLabel="Keep run" tone="standard" onConfirm={accept} onCancel={() => setConfirm(null)} />
   </main>;
+}
+
+function SprintTicketSkeleton() {
+  return <SkeletonFrame label="Loading study set">
+    <p className="sprint-set"><Skeleton className="h-[1.45rem] w-2/3" /></p>
+    <p>Swipe to dodge obstacles. Run through the lane with the correct answer at each study gate.</p>
+    <p className="sprint-keys">Keyboard · Arrow keys or WASD. Esc to pause.</p>
+    <label className="sprint-option"><Skeleton className="size-[17px]" /> Show tap controls during play</label>
+    <div className="sprint-actions">
+      <button className="sprint-primary" disabled>Start run <ArrowRight size={17} /></button><button disabled>Change set</button>
+    </div>
+  </SkeletonFrame>;
 }

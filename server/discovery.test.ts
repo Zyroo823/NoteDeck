@@ -72,6 +72,15 @@ test("published kinds are independently discoverable, and only owners can change
   const profile = await (await request("/discovery/users/owner")).json();
   assert.equal(profile.materials.length, 3);
   assert.equal(profile.profile.email, undefined);
+  const header = await (await request("/discovery/users/owner?section=header")).json();
+  const materials = await (await request("/discovery/users/owner?section=materials")).json();
+  assert.deepEqual(header.profile, profile.profile);
+  assert.equal(header.totalLikes, profile.totalLikes);
+  assert.equal(header.materials, undefined);
+  assert.deepEqual(header.materialCounts, { flashcards: 1, practice: 1, mock: 1 });
+  assert.deepEqual(materials, { materials: profile.materials });
+  const empty = await (await request("/discovery/users/viewer?section=materials")).json();
+  assert.deepEqual(empty, { materials: [] });
   assert.equal((await request("/sets/study")).status, 404);
 
   await t.test("like toggles are authenticated, unique, idempotent, and independent per kind", async () => {

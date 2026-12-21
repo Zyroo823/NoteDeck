@@ -1,4 +1,4 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, ChevronRight, Search, X } from "lucide-react";
 import type { AuthUser, LibraryGuideSummary, LibrarySetSummary } from "../types/api";
@@ -50,6 +50,9 @@ export function LibrarySearch({ initialQuery, onNavigate, user, onClose }: {
   const listId = useId();
   const term = query.trim();
   const global = Boolean(term && filter !== "library" && filter !== "guides");
+  const showLibraryLoading = useSkeletonLoading(open && !library && !libraryError);
+  const showPublicLoading = useSkeletonLoading(open && global && loading);
+  const showLoading = showLibraryLoading || showPublicLoading;
 
   useEffect(() => {
     if (!open) return;
@@ -115,9 +118,9 @@ export function LibrarySearch({ initialQuery, onNavigate, user, onClose }: {
   const own = (library ?? []).filter(row => (filter === "all" || filter === "library" || row.kind === filter) &&
     row.title.toLowerCase().includes(term.toLowerCase()));
   const groups = [
-    { label: "Your library", rows: own.slice(0, 24) },
+    { label: "Your library", rows: showLibraryLoading ? [] : own.slice(0, 24) },
     ...(["users", "flashcards", "practice", "mock"] as const).map(kind => ({
-      label: labelFor(kind), rows: global ? results.filter(result => result.kind === kind).map(publicRow) : [],
+      label: labelFor(kind), rows: global && !showPublicLoading ? results.filter(result => result.kind === kind).map(publicRow) : [],
     })),
   ].filter(group => group.rows.length);
   const rows = groups.flatMap(group => group.rows);
@@ -176,6 +179,7 @@ export function LibrarySearch({ initialQuery, onNavigate, user, onClose }: {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
         <div id={listId} role="listbox" aria-label="Search results">
+          {showLibraryLoading && <SearchResultsSkeleton label="Loading library results" />}
           {groups.map(group => <section key={group.label} role="group" aria-label={group.label} className="pb-2">
             <h3 className="px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400">{group.label}</h3>
             {group.rows.map(row => {
@@ -195,11 +199,30 @@ export function LibrarySearch({ initialQuery, onNavigate, user, onClose }: {
           </section>)}
         </div>
         {own.length > 24 && <button type="button" onClick={openLibrary} className="min-h-11 w-full text-sm font-semibold text-indigo-700 dark:text-indigo-300">View all in library</button>}
-        {loading || (!library && !libraryError) ? <ListSkeleton label="Searching…" /> :
-          !rows.length && !error && !libraryError && <p role="status" className="p-5 text-center text-sm text-slate-600 dark:text-slate-400">{term ? "No matches found. Try a different search." : "Search by title, tag or display name."}</p>}
+        {showPublicLoading && <SearchResultsSkeleton label="Searching" />}
+        {!showLoading && (
+          !rows.length && !error && !libraryError && <p role="status" className="p-5 text-center text-sm text-slate-600 dark:text-slate-400">{term ? "No matches found. Try a different search." : "Search by title, tag or display name."}</p>)}
         {(error || libraryError) && <p role="alert" className="p-3 text-sm text-red-700 dark:text-red-300">Some results could not load. <button type="button" onClick={() => setRetry(value => value + 1)} className="font-semibold underline">Try again</button></p>}
         {!loading && !error && total > results.length && global && <button type="button" onClick={() => setOffset(results.length)} className="min-h-11 w-full rounded-xl text-sm font-semibold text-indigo-700 hover:bg-slate-100 dark:text-indigo-300 dark:hover:bg-[#1C2336]">Load more public results</button>}
       </div>
     </div>}
   </div>;
+}
+
+function SearchResultsSkeleton({ label }: { label: string }) {
+  return <SkeletonFrame label={label} className="pb-2">
+    <div className="px-3 py-2">
+      <Skeleton className="h-4 w-24" />
+    </div>
+    {Array.from({ length: 6 }, (_, index) => <div key={index} className="flex items-center gap-1 pr-2 rounded-lg">
+      <div className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2">
+        <Skeleton variant="circle" className="size-8" />
+        <div className="min-w-0 flex-1">
+          <Skeleton className="h-5 w-3/4" />
+          <Skeleton className="mt-1 h-4 w-1/2" />
+        </div>
+        <Skeleton className="size-4" />
+      </div>
+      <Skeleton variant="rect" className="h-10 w-14" />
+    </div>)}</SkeletonFrame>;
 }

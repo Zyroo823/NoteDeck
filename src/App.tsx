@@ -1,6 +1,7 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { FolderView, FolderPageSkeleton } from "@/src/components/FolderView";
+import { useSkeletonLoading } from "@/src/components/Skeleton";
 import { Loader2 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AuthScreen } from "@/src/components/AuthScreen";
 import { AppShell } from "@/src/components/AppShell";
 import { HomeView } from "@/src/components/HomeView";
@@ -26,7 +27,6 @@ const SettingsView = lazy(() => import("./components/SettingsView").then(m => ({
 const StudyProfileView = lazy(() => import("./components/StudyProfileView").then(m => ({ default: m.StudyProfileView })));
 const AdminView = lazy(() => import("./components/AdminView").then(m => ({ default: m.AdminView })));
 const GenerateModal = lazy(() => import("./components/GenerateModal").then(m => ({ default: m.GenerateModal })));
-const FolderView = lazy(() => import("./components/FolderView").then(m => ({ default: m.FolderView })));
 const HelpView = lazy(() => import("./components/HelpView").then(m => ({ default: m.HelpView })));
 const NotificationsView = lazy(() => import("./components/NotificationsView").then(m => ({ default: m.NotificationsView })));
 const StudyGroupsView = lazy(() => import("./components/StudyGroupsView").then(m => ({ default: m.StudyGroupsView })));
@@ -36,7 +36,7 @@ const PublicDiscoveryView = lazy(() => import("./components/PublicDiscoveryView"
 const LeaderboardView = lazy(() => import("./components/LeaderboardView").then(m => ({ default: m.LeaderboardView })));
 
 function RouteLoading() {
-  return <ListSkeleton label="Loading page" />;
+  return <span role="status" className="sr-only">Loading page</span>;
 }
 
 function getInitialAppearance(): AccountSettings {
@@ -105,6 +105,7 @@ export default function App() {
   const matchReturnSet = useRef<string | null>(null);
   const guardHistory = useRef<((event: PopStateEvent) => boolean) | null>(null);
   const userId = user?.id;
+  const showFolderLoading = useSkeletonLoading(Boolean(userId && currentPath.startsWith("/folders/") && folderList?.userId !== userId));
   const accountSettings = useAccountSettings(userId);
   const savedAppearance = accountSettings.state.settings;
   const appearance = savedAppearance ?? browserAppearance;
@@ -118,7 +119,7 @@ export default function App() {
 
   const navigate = useCallback((nextPath: string) => {
     window.history.pushState({ navIndex: (window.history.state?.navIndex ?? 0) + 1 }, "", nextPath);
-    setCurrentPath(nextPath);
+    startTransition(() => setCurrentPath(nextPath));
     if (nextPath === "/login") setAuthMode("login");
     window.scrollTo({ top: 0, behavior: "instant" });
     pageRef.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -136,7 +137,7 @@ export default function App() {
     function handlePopState(event: PopStateEvent) {
       if (guardHistory.current?.(event)) return;
       const next = readCurrentUrlPath();
-      setCurrentPath(next);
+      startTransition(() => setCurrentPath(next));
       if (next.startsWith("/signup")) setAuthMode("signup");
       if (next.startsWith("/login")) setAuthMode("login");
     }
@@ -304,7 +305,7 @@ export default function App() {
   const setMatch = pathname.match(/^\/sets\/([^/]+)$/);
   const gameMatch = pathname.match(/^\/sets\/([^/]+)\/match$/);
   const sprint = pathname.match(/^\/sets\/([^/]+)\/sprint$/);
-  if (sprint) return withMessageNotifications(<Suspense fallback={<main role="status" className="p-6">Loading Study Sprint…</main>}>
+  if (sprint) return withMessageNotifications(<Suspense fallback={<RouteLoading />}>
     <SprintStage key={sprint[1]} setPath={sprint[1]} onNavigate={navigate} guardHistory={guardHistory} />
   </Suspense>);
   if (gameMatch) {
@@ -372,9 +373,7 @@ export default function App() {
 
     const folderMatch = pathname.match(/^\/folders\/([^/]+)$/);
     if (folderMatch) {
-      if (!currentFolders) {
-        return <p role="status" className="text-sm text-slate-500 dark:text-slate-400">Loading folders…</p>;
-      }
+      if (showFolderLoading || !currentFolders) return <FolderPageSkeleton creating={folderMatch[1] === "new"} />;
       if (currentFolders.failed) {
         return (
           <div className="space-y-2 text-sm">
@@ -497,7 +496,8 @@ export default function App() {
       </AppShell>
 
       {(generateOpen || generateLoaded) && <Suspense fallback={generateOpen ? <RouteLoading /> : null}><GenerateModal
-        open={generateOpen && Boolean(studyPreferences)}
+        open={generateOpen}
+        preferencesLoading={!studyPreferences}
         preferences={studyPreferences ?? defaultAccountSettings}
         onClose={() => setGenerateOpen(false)}
         onSaved={handleGeneratedSet}

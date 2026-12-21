@@ -1,4 +1,4 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useState, type FormEvent } from "react";
 import { FileText, Folder, Layers, Pencil, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
@@ -33,6 +33,8 @@ export function FolderView({ folder, onNavigate, onSaved, onDeleted }: FolderVie
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const showLoading = useSkeletonLoading(Boolean(folderId) && items === null && !loadError);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -53,12 +55,12 @@ export function FolderView({ folder, onNavigate, onSaved, onDeleted }: FolderVie
           ]);
         }
       } catch {
-        if (!controller.signal.aborted) setLoadError("Could not load your study items. Reopen the folder to retry.");
+        if (!controller.signal.aborted) setLoadError("Could not load your study items. Try again.");
       }
     }
     void loadItems();
     return () => controller.abort();
-  }, [folderId]);
+  }, [folderId, retry]);
 
   async function saveName(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -184,14 +186,12 @@ export function FolderView({ folder, onNavigate, onSaved, onDeleted }: FolderVie
 
       {folder && (
         <div className={panel}>
-          {loadError ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-300">{loadError}</p>
-          ) : items === null ? (
-            <ListSkeleton label="Loading study items…" />
-          ) : (
+          {showLoading ? <FolderContentsSkeleton /> : loadError ? (
+            <p role="alert" className="text-sm text-red-700 dark:text-red-300">{loadError} <button type="button" className="min-h-11 font-semibold underline" onClick={() => { setLoadError(""); setRetry(n => n + 1); }}>Try again</button></p>
+          ) : items === null ? null : (
             <>
               {contents.length ? (
-                <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                <ul className="skeleton-content divide-y divide-slate-200 dark:divide-slate-800">
                   {contents.map((item) => {
                     const Icon = item.kind === "set" ? Layers : FileText;
                     return (
@@ -251,4 +251,38 @@ export function FolderView({ folder, onNavigate, onSaved, onDeleted }: FolderVie
       />
     </section>
   );
+}
+
+
+export function FolderContentsSkeleton() {
+  return <SkeletonFrame label="Loading study items" className="">
+    <div className="divide-y divide-slate-200 dark:divide-slate-800">
+      {Array.from({ length: 4 }, (_, index) => <div key={index} className="flex items-center gap-2 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-3 p-2">
+          <Skeleton className="size-4" />
+          <Skeleton className="h-5 w-2/3" />
+        </div>
+        <Skeleton className="size-8" />
+      </div>)}</div>
+    <div className="mt-5">
+      <Skeleton className="mb-2 h-5 w-40" />
+      <div className="flex flex-wrap gap-2">
+        <Skeleton variant="rect" className="h-[52px] min-w-0 flex-1" />
+        <Skeleton variant="rect" className="h-[52px] w-16" />
+      </div>
+    </div>
+  </SkeletonFrame>;
+}
+
+export function FolderPageSkeleton({ creating }: { creating: boolean }) {
+  return <SkeletonFrame label="Loading folder" className="mx-auto max-w-3xl space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3"><Skeleton className="size-6" /><Skeleton className="h-8 w-48 max-w-full" /></div>
+      {!creating && <div className="flex flex-wrap gap-2"><Skeleton variant="rect" className="h-10 w-24" /><Skeleton variant="rect" className="h-10 w-32" /></div>}
+    </div>
+    {creating ? <div className={panel}>
+      <Skeleton className="mb-2 h-5 w-24" />
+      <div className="flex flex-wrap gap-2"><Skeleton variant="rect" className="h-11 min-w-0 flex-1" /><Skeleton variant="rect" className="h-11 w-28" /><Skeleton variant="rect" className="h-11 w-20" /></div>
+    </div> : <div className={panel}><FolderContentsSkeleton /></div>}
+  </SkeletonFrame>;
 }

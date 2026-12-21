@@ -1,4 +1,5 @@
-import { ListSkeleton, notify } from "@/src/components/UiFeedback";
+import { notify } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, ChevronDown, Copy, KeyRound, LayoutGrid, MessageSquare, Plus, RefreshCw, UsersRound } from "lucide-react";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
@@ -7,6 +8,7 @@ import { GroupChatPanel } from "@/src/components/GroupChatPanel";
 import { ProfileAvatar } from "./ProfileAvatar";
 import type { StudyGroupDetail, StudyGroupSummary } from "@/src/types/api";
 
+const groupGrid = "grid gap-3 lg:grid-cols-2";
 const groupsApi = "/api/study-groups";
 const surface = "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-[#141926]";
 const muted = "text-sm leading-relaxed text-slate-600 dark:text-slate-400";
@@ -34,6 +36,7 @@ function memberCount(count: number) {
 export function StudyGroupsView({ onOpenGroup }: { onOpenGroup: (id: string) => void }) {
   const [groups, setGroups] = useState<StudyGroupSummary[] | null>(null);
   const [loadError, setLoadError] = useState("");
+  const showGroupsLoading = useSkeletonLoading(groups === null && !loadError);
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<"create" | "join" | null>(null);
   const [formError, setFormError] = useState<{ action: "create" | "join"; message: string }>();
@@ -108,16 +111,16 @@ export function StudyGroupsView({ onOpenGroup }: { onOpenGroup: (id: string) => 
 
       <section aria-labelledby="my-study-groups" className="space-y-3">
         <h2 id="my-study-groups" className="text-lg font-semibold">Your groups</h2>
-        {loadError ? (
+        {!showGroupsLoading && loadError ? (
           <div className="space-y-2">
             <GroupError message={loadError} />
-            <button type="button" className={secondary} onClick={() => setRetry((value) => value + 1)}>Try again</button>
+            <button type="button" className={secondary} onClick={() => { setLoadError(""); setRetry(value => value + 1); }}>Try again</button>
           </div>
         ) : null}
-        {!loadError && groups === null && <ListSkeleton label="Loading groups…" />}
-        {groups?.length === 0 && <p className={`${surface} ${muted}`}>You haven’t joined any groups yet.</p>}
-        {groups && groups.length > 0 && (
-          <ul className="grid gap-3 lg:grid-cols-2">
+        {showGroupsLoading && <GroupCardsSkeleton />}
+        {!showGroupsLoading && groups?.length === 0 && <p className={`${surface} ${muted}`}>You haven’t joined any groups yet.</p>}
+        {!showGroupsLoading && groups && groups.length > 0 && (
+          <ul className={groupGrid + " skeleton-content"}>
             {groups.map((group) => (
               <li key={group.id}>
                 <button type="button" onClick={() => onOpenGroup(group.id)} className={`${surface} flex w-full items-center gap-3 text-left hover:border-indigo-400 dark:hover:border-indigo-500`}>
@@ -154,6 +157,7 @@ export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: 
 }) {
   const [group, setGroup] = useState<StudyGroupDetail>();
   const [loading, setLoading] = useState(true);
+  const showGroupLoading = useSkeletonLoading(!group && loading);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -233,15 +237,15 @@ export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: 
   const inviteCode = group?.inviteCode;
 
   return (
-    <div className={view === "chat" && group ? "group-chat-screen relative space-y-2 md:space-y-5" : "space-y-5"}>
-      <button type="button" onClick={onBack} aria-label="Back to Study groups" className={`inline-flex min-h-10 items-center gap-2 rounded-md text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300 ${view === "chat" && group ? "max-md:absolute max-md:top-0 max-md:left-0 max-md:w-10 max-md:justify-center" : ""}`}>
-        <ArrowLeft aria-hidden="true" className="size-4" /> <span className={view === "chat" && group ? "max-md:sr-only" : ""}>Study groups</span>
+    <div className={view === "chat" ? "group-chat-screen relative space-y-2 md:space-y-5" : "space-y-5"}>
+      <button type="button" onClick={onBack} aria-label="Back to Study groups" className={`inline-flex min-h-10 items-center gap-2 rounded-md text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300 ${view === "chat" ? "max-md:absolute max-md:top-0 max-md:left-0 max-md:w-10 max-md:justify-center" : ""}`}>
+        <ArrowLeft aria-hidden="true" className="size-4" /> <span className={view === "chat" ? "max-md:sr-only" : ""}>Study groups</span>
       </button>
-      {error && <GroupError message={error} />}
-      {!group && loading && <ListSkeleton label="Loading study group…" />}
-      {!group && !loading && <button type="button" onClick={() => setRefresh((value) => value + 1)} className={secondary}>Try again</button>}
+      {!showGroupLoading && error && <GroupError message={error} />}
+      {showGroupLoading && <GroupOverviewSkeleton view={view} />}
+      {!showGroupLoading && !group && !loading && <button type="button" onClick={() => setRefresh((value) => value + 1)} className={secondary}>Try again</button>}
 
-      {group && (
+      {!showGroupLoading && group && (
         <>
           <header className={view === "chat" ? "max-md:pl-12 max-md:min-h-10" : ""}>
             <h1 className={`break-words font-bold tracking-tight ${view === "chat" ? "text-lg md:text-2xl" : "text-2xl"}`}>{group.name}</h1>
@@ -307,4 +311,48 @@ export function StudyGroupView({ groupId, userId, view, onViewChange, onBack }: 
       )}
     </div>
   );
+}
+
+function GroupCardsSkeleton() {
+  return <SkeletonFrame label="Loading groups" className={groupGrid}>
+    {Array.from({ length: 4 }, (_, index) => <div key={index} className={surface + " flex w-full items-center gap-3"}>
+      <Skeleton className="size-5" />
+      <div className="min-w-0 flex-1">
+        <Skeleton className="h-6 w-3/4" />
+        <Skeleton className="h-[1.4rem] w-1/2" />
+      </div>
+      <Skeleton className="size-4" />
+    </div>)}</SkeletonFrame>;
+}
+function GroupOverviewSkeleton({ view }: { view: "overview" | "chat" }) {
+  return <SkeletonFrame label="Loading study group" className="space-y-5">
+    <header className={view === "chat" ? "max-md:pl-12 max-md:min-h-10" : ""}>
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="mt-1 h-5 w-24" />
+    </header>
+    <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800">
+      <Skeleton className="h-11 w-28" />
+      <Skeleton className="h-11 w-24" />
+    </div>{view === "chat" ? <div className={surface}>
+      <Skeleton variant="rect" className="h-[min(52dvh,34rem)] w-full" />
+    </div> : <>
+      <section className={surface + " space-y-4"}>
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-6 w-3/4" />
+      </section>
+      <section className={surface + " space-y-3"}>
+        <div className="flex justify-between">
+          <Skeleton className="h-7 w-32" />
+          <Skeleton className="h-11 w-36" />
+        </div>
+        <div className="divide-y divide-slate-200 dark:divide-slate-800">
+          {Array.from({ length: 4 }, (_, index) => <div key={index} className="flex items-center justify-between gap-3 py-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <Skeleton variant="circle" className="size-9" />
+              <Skeleton className="h-5 w-32" />
+            </div>
+            <Skeleton className="h-4 w-16" />
+          </div>)}</div>
+      </section>
+    </>}</SkeletonFrame>;
 }

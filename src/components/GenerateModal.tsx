@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { FileText, Layers, Loader2, Trash2, UploadCloud, X } from "lucide-react";
 import { generationLanguageLabels, generationPreferencesSchema, pastedTextSchema, type AiGenerationOutput, type GenerationPreferences } from "@/src/lib/schemas";
@@ -7,13 +8,15 @@ import { StudyCoverageReport, studyTopicHeadings } from "./StudyCoverageReport";
 interface GenerateModalProps {
   open: boolean;
   preferences: GenerationPreferences;
+  preferencesLoading?: boolean;
   onClose: () => void;
   onSaved: (setId: string) => void;
 }
 
 type InputTab = "paste" | "upload" | "gdrive" | "record";
 
-export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateModalProps) {
+export function GenerateModal({ open, preferences, preferencesLoading = false, onClose, onSaved }: GenerateModalProps) {
+  const showPreferencesLoading = useSkeletonLoading(open && preferencesLoading);
   const [tab, setTab] = useState<InputTab>("upload");
   const [pastedText, setPastedText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -40,11 +43,12 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
       setGenerationChoices(null);
       return;
     }
+    if (preferencesLoading) return;
     setGenerationChoices((current) => current ?? {
       generationLanguage: preferences.generationLanguage,
       generationDifficulty: preferences.generationDifficulty,
     });
-  }, [open, preferences.generationLanguage, preferences.generationDifficulty]);
+  }, [open, preferencesLoading, preferences.generationLanguage, preferences.generationDifficulty]);
 
   useEffect(() => {
     if (!open) return;
@@ -145,7 +149,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
     files.length > 0 &&
     validateUploadFiles(files.map((f) => ({ name: f.name, type: f.type, size: f.size }))).valid;
   const canGenerate =
-    !generating && ((tab === "paste" && pasteValid) || (tab === "upload" && uploadValid));
+    !showPreferencesLoading && !generating && ((tab === "paste" && pasteValid) || (tab === "upload" && uploadValid));
 
   async function handleGenerate() {
     setErrorMessage("");
@@ -275,7 +279,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
 
           {generating ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
-              <Loader2 className="h-10 w-10 animate-spin text-[#5B6CFA]" />
+              <Loader2 className="h-10 w-10 motion-safe:animate-spin text-[#5B6CFA]" />
               <p className="mt-4 text-base font-semibold text-slate-900 dark:text-white">
                 {stepMessage || "Generating study materials..."}
               </p>
@@ -460,7 +464,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                 </button>
               </div>
 
-              {(tab === "paste" || tab === "upload") && (
+              {(tab === "paste" || tab === "upload") && (showPreferencesLoading ? <GenerationOptionsSkeleton /> : (
                 <fieldset className="grid gap-3 sm:grid-cols-2">
                   <legend className="mb-2 text-sm font-semibold">Generation options</legend>
                   <label className="block text-sm font-medium">Output language
@@ -486,7 +490,7 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
                     </select>
                   </label>
                 </fieldset>
-              )}
+              ))}
               {tab === "paste" ? (
                 <div>
                   <label htmlFor="paste-notes-area" className="sr-only">
@@ -642,4 +646,14 @@ export function GenerateModal({ open, preferences, onClose, onSaved }: GenerateM
       </div>
     </div>
   );
+}
+
+function GenerationOptionsSkeleton() {
+  return <SkeletonFrame label="Loading generation options">
+    <fieldset className="grid gap-3 sm:grid-cols-2">
+      <legend className="mb-2 text-sm font-semibold">Generation options</legend>
+      <div className="text-sm font-medium">Output language<Skeleton variant="rect" className="mt-1 h-[52px] w-full" /></div>
+      <div className="text-sm font-medium">Flashcard difficulty<Skeleton variant="rect" className="mt-1 h-[52px] w-full" /></div>
+    </fieldset>
+  </SkeletonFrame>;
 }

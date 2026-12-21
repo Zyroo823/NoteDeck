@@ -1,4 +1,4 @@
-import { ListSkeleton } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { sprintEligibilityMessage } from "../lib/sprint/eligibility";
@@ -13,6 +13,7 @@ function GameSetPicker({ game, onNavigate }: { game: "sprint" | "match"; onNavig
   const [sets, setSets] = useState<LibrarySetSummary[] | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const showLoading = useSkeletonLoading(!sets && !error);
   useEffect(() => {
     const controller = new AbortController();
     setError("");
@@ -32,10 +33,10 @@ function GameSetPicker({ game, onNavigate }: { game: "sprint" | "match"; onNavig
     <p className="text-sm text-slate-600 dark:text-slate-300">{game === "sprint"
       ? "Study Sprint needs at least three playable term and definition pairs."
       : "Match needs at least three cards with distinct terms and definitions."}</p>
-    {error ? <div className="space-y-3"><p role="alert">{error}</p><button className={button} onClick={() => error.startsWith("Sign in") ? window.location.reload() : setRetry(retry + 1)}>{error.startsWith("Sign in") ? "Sign in again" : "Try again"}</button></div>
-      : !sets ? <ListSkeleton label="Loading study sets…" />
+    {showLoading ? <GamePickerSkeleton /> : error ? <div className="space-y-3"><p role="alert">{error}</p><button className={button} onClick={() => error.startsWith("Sign in") ? window.location.reload() : (setError(""), setRetry(retry + 1))}>{error.startsWith("Sign in") ? "Sign in again" : "Try again"}</button></div>
+      : !sets ? null
       : !sets.length ? <div className="space-y-3"><p>You haven’t saved a study set yet.</p><button className={button} onClick={() => onNavigate("/sets/new")}>Create a study set</button></div>
-      : <ul className={panel + " divide-y divide-slate-200 dark:divide-slate-800"}>{sets.map(set => {
+      : <ul className={panel + " skeleton-content divide-y divide-slate-200 dark:divide-slate-800"}>{sets.map(set => {
         const path = "/sets/" + encodeURIComponent(set.id);
         const problem = set.sprintEligibility?.problem;
         const reason = game === "match"
@@ -73,4 +74,16 @@ export default function GamesView({ picking, onNavigate }: { picking: "sprint" |
       </section>
     </div>
   </div>;
+}
+
+
+function GamePickerSkeleton() {
+  return <SkeletonFrame label="Loading study sets" className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#141926] divide-y divide-slate-200 dark:divide-slate-800">
+    {Array.from({ length: 6 }, (_, index) => <div key={index} className="flex w-full items-center justify-between gap-3 p-4">
+      <div className="min-w-0 flex-1">
+        <Skeleton className="h-6 w-3/4" />
+        <Skeleton className="mt-1 h-5 w-1/2" />
+      </div>
+      <Skeleton className="size-[18px]" />
+    </div>)}</SkeletonFrame>;
 }

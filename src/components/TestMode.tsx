@@ -1,5 +1,6 @@
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { assessmentStyles, FocusedMockTestView, ScrollableTestView } from "./AssessmentViews";
+import { assessmentStyles, FocusedMockTestView, ScrollableTestView, AssessmentQuestionsSkeleton } from "./AssessmentViews";
 import { MatchBoard } from "./MatchBoard";
 import { MockTestOptions, MockTestSoundControl } from "./MockTestOptions";
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
@@ -73,6 +74,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<"loading" | "submitting" | "verifying" | null>(null);
+  const showQuestionLoading = useSkeletonLoading(pending === "loading");
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [missing, setMissing] = useState(false);
   const [preparedPractice, setPreparedPractice] = useState(false);
@@ -254,7 +256,7 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
   }
 
   if (showSetup || needsGeneration) {
-    return <section className={panel} aria-label={`${activity} options`}>
+    return <section className={panel + " skeleton-content"} aria-label={`${activity} options`}>
       <h2 ref={stateHeading} tabIndex={-1} className="font-semibold">{activity} options</h2>
       <p className={`mt-1 text-sm ${muted}`}>
         {mock ? `Very hard · ${MOCK_QUESTIONS} multiple-choice questions · Up to 100 Study Points.` :
@@ -322,7 +324,8 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
     </section>;
   }
 
-  if (pending || (!attempt && !recovery)) {
+  if (showQuestionLoading || (!attempt && !recovery && !pending)) return <AssessmentQuestionsSkeleton focused={mock} />;
+  if (pending) {
     const label = pending === "submitting" ? "Submitting answers…" : pending === "verifying" ? "Waiting for your verified result…" : `Loading ${activity}…`;
     return <div role="status" className={`${panel} flex min-h-36 items-center justify-center gap-3 text-sm ${muted}`}>
       <LoaderCircle aria-hidden="true" className="size-5 text-indigo-600 motion-safe:animate-spin dark:text-indigo-300" />{label}
@@ -421,4 +424,24 @@ export function AssessmentSession({ setId, title, active, mode, readyBank = fals
     {mock && active && <MockTestSoundControl player={player} />}
     {mock ? <FocusedMockTestView {...viewProps} key={attempt.id} feedback={{ enabled: showFeedback, lockedAnswers: attempt.lockedAnswers, onCheck: checkMockAnswer }} /> : <ScrollableTestView {...viewProps} title={title} missing={missing} />}
   </>;
+}
+
+export function AssessmentOptionsSkeleton({ mock = false }: { mock?: boolean }) {
+  return <SkeletonFrame label="Loading assessment options" className={panel}>
+    <Skeleton className="h-6 w-44" />
+    <Skeleton className="mt-1 h-5 w-full" />
+    <div className="mt-3 max-w-xl space-y-3">
+      <div>
+        <Skeleton className="h-5 w-28" />
+        <Skeleton variant="rect" className="mt-1 h-[52px] w-full" />
+      </div>
+      <div className="flex min-h-11 items-center gap-2">
+        <Skeleton className="size-5" />
+        <Skeleton className="h-5 w-36" />
+      </div>{mock && <div className="space-y-3">
+        <Skeleton variant="rect" className="h-11 w-full" />
+        <Skeleton variant="rect" className="h-[52px] w-full" />
+      </div>}<Skeleton variant="rect" className="h-11 w-36" />
+    </div>
+  </SkeletonFrame>;
 }

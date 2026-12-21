@@ -1,9 +1,11 @@
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { notify } from "@/src/components/UiFeedback";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { studySetInputSchema, type CardInput } from "@/src/lib/schemas";
 import type { StudySetDetail } from "@/src/types/api";
 
+const editorPanel = "rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]";
 interface SetFormViewProps {
   mode: "create" | "edit";
   setId?: string;
@@ -20,6 +22,9 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
   const [title, setTitle] = useState("");
   const [cards, setCards] = useState<CardInput[]>(INITIAL_CARDS);
   const [loading, setLoading] = useState(mode === "edit");
+  const showLoading = useSkeletonLoading(loading);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -28,11 +33,13 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
     let active = true;
     async function loadExisting() {
       setLoading(true);
+      setLoadFailed(false);
+      setErrorMessage("");
       try {
         const res = await fetch(`/api/sets/${setId}`);
         const data = (await res.json()) as StudySetDetail & { error?: string };
         if (!res.ok) {
-          if (active) setErrorMessage(data.error ?? "Could not load study set.");
+          if (active) { setLoadFailed(true); setErrorMessage(data.error ?? "Could not load study set."); }
           return;
         }
         if (active) {
@@ -44,7 +51,7 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
           );
         }
       } catch {
-        if (active) setErrorMessage("Network error while loading study set.");
+        if (active) { setLoadFailed(true); setErrorMessage("Network error while loading study set."); }
       } finally {
         if (active) setLoading(false);
       }
@@ -53,7 +60,7 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
     return () => {
       active = false;
     };
-  }, [mode, setId]);
+  }, [mode, setId, retry]);
 
   function updateRow(index: number, field: "term" | "definition", value: string) {
     setCards((prev) =>
@@ -113,18 +120,16 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
     }
   }
 
-  if (loading) {
+  if (showLoading) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4">
-        <div className="h-12 w-64 animate-pulse rounded-xl bg-slate-200 dark:bg-[#141926]" />
-        <div className="h-32 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-        <div className="h-32 animate-pulse rounded-2xl bg-slate-200 dark:bg-[#141926]" />
-      </div>
+      <SetFormSkeleton />
     );
   }
 
+  if (loadFailed && mode === "edit") return <div className="mx-auto max-w-4xl space-y-3"><p role="alert">{errorMessage}</p><button type="button" className="min-h-11 font-semibold underline" onClick={() => { setLoading(true); setRetry(n => n + 1); }}>Try again</button></div>;
+
   return (
-    <form onSubmit={handleSubmit} className="mx-auto max-w-4xl space-y-6" noValidate>
+    <form onSubmit={handleSubmit} className="skeleton-content mx-auto max-w-4xl space-y-6" noValidate>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
@@ -163,7 +168,7 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
         </div>
       ) : null}
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]">
+      <div className={editorPanel}>
         <label htmlFor="set-title-input" className="mb-2 block text-sm font-semibold">
           Title
         </label>
@@ -181,7 +186,7 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
         {cards.map((card, index) => (
           <div
             key={index}
-            className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]"
+            className={editorPanel}
           >
             <div className="mb-3 flex items-center justify-between">
               <span className="font-mono-nums text-xs font-semibold text-slate-600 dark:text-slate-400">
@@ -257,4 +262,35 @@ export function SetFormView({ mode, setId, onNavigate }: SetFormViewProps) {
       </div>
     </form>
   );
+}
+
+function SetFormSkeleton() {
+  return <SkeletonFrame label="Loading flashcard editor" className="mx-auto max-w-4xl space-y-6">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex items-center gap-3">
+        <Skeleton variant="rect" className="size-10" />
+        <div>
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-5 w-56 max-w-full" />
+        </div>
+      </div>
+      <Skeleton variant="rect" className="h-10 w-32" />
+    </div>
+    <div className={editorPanel}>
+      <Skeleton className="mb-2 h-5 w-16" />
+      <Skeleton variant="rect" className="h-11 w-full" />
+    </div>
+    <div className="space-y-4">
+      {Array.from({ length: 3 }, (_, index) => <div key={index} className={editorPanel}>
+        <div className="mb-3 flex items-center justify-between">
+          <Skeleton className="h-4 w-16" />
+          <Skeleton className="size-7" />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {Array.from({ length: 2 }, (_, index) => <div key={index}>
+            <Skeleton className="mb-1.5 h-4 w-20" />
+            <Skeleton variant="rect" className="h-[58px] w-full" />
+          </div>)}</div>
+      </div>)}</div>
+  </SkeletonFrame>;
 }

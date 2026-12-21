@@ -1,4 +1,5 @@
-import { ListSkeleton, notify } from "@/src/components/UiFeedback";
+import { notify } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ChevronDown, ChevronUp, LockKeyhole, MessageSquare, Pin, Send, X } from "lucide-react";
 import { useReducedMotion } from "motion/react";
@@ -47,6 +48,7 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
   const typingStop = useRef<number | undefined>(undefined);
   const reduced = useReducedMotion() || document.documentElement.dataset.reduceMotion === "true";
   const messages = page?.messages;
+  const showLoading = useSkeletonLoading(active && messages === undefined && !pollError && !denied);
   const olderCursor = page?.olderCursor;
 
   function applyPage(data: GroupMessagePage, countNew = true) {
@@ -322,13 +324,13 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
         }}
         className="relative h-full space-y-1.5 overflow-y-auto md:h-[min(52dvh,34rem)] md:min-h-64 md:overscroll-contain bg-slate-50/70 px-3 py-2 sm:px-5 md:py-5 dark:bg-[#0B0E17]">
         {olderCursor && <div className="mb-3 text-center"><button type="button" className={smallButton} disabled={busy} onClick={loadOlder}><ChevronUp className="size-4" aria-hidden="true" /> Older messages</button></div>}
-        {messages === undefined && !pollError && <ListSkeleton label="Loading messages…" />}
-        {messages?.length === 0 && !denied && <div className="grid min-h-full place-content-center gap-2 px-3 text-center">
+        {showLoading && <ChatMessagesSkeleton />}
+        {!showLoading && messages?.length === 0 && !denied && <div className="grid min-h-full place-content-center gap-2 px-3 text-center">
           <MessageSquare className="mx-auto size-9 text-indigo-500 dark:text-indigo-300" aria-hidden="true" />
           <h3 className="text-sm font-semibold">Start the conversation</h3>
           <p className={muted}>Ask a question or share what you’re studying.</p>
         </div>}
-        {messages?.map((message, index) => {
+        {!showLoading && messages?.map((message, index) => {
           const own = message.senderId === userId;
           const previous = messages[index - 1];
           const day = dayFormat.format(new Date(message.createdAt));
@@ -415,4 +417,15 @@ export function GroupChatPanel({ url, active, userId, isOwner, memberCount }: {
       confirmLabel={confirmation?.action === "report" ? "Report message" : "Delete message"} loadingLabel="Please wait…"
       onCancel={() => setConfirmation(undefined)} onConfirm={() => void confirm()} />
   </section>;
+}
+
+function ChatMessagesSkeleton() {
+  return <SkeletonFrame label="Loading messages" className="space-y-1.5">
+    {Array.from({ length: 5 }, (_, index) => <div key={index} className={"mt-3 flex items-start gap-2.5 " + (index % 2 ? "flex-row-reverse" : "")}>
+      <Skeleton variant="circle" className="size-9" />
+      <div className="flex min-w-0 max-w-[83%] flex-col sm:max-w-[72%]">
+        <Skeleton className="mb-1 h-4 w-24" />
+        <Skeleton variant="rect" className="h-10 w-48 max-w-full rounded-2xl" />
+      </div>
+    </div>)}</SkeletonFrame>;
 }

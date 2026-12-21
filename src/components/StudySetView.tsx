@@ -1,15 +1,16 @@
-import { ListSkeleton, notify } from "@/src/components/UiFeedback";
+import { Skeleton, SkeletonFrame, useSkeletonLoading } from "./Skeleton";
+import { notify } from "@/src/components/UiFeedback";
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Check, ClipboardCheck, Ellipsis, FileText, Gamepad2, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cardInputSchema, type AccountSettings } from "@/src/lib/schemas";
-import { FlashcardViewer } from "@/src/components/FlashcardViewer";
-import { AssessmentSession } from "@/src/components/TestMode";
+import { FlashcardViewer, FlashcardViewerSkeleton } from "@/src/components/FlashcardViewer";
+import { AssessmentSession, AssessmentOptionsSkeleton } from "@/src/components/TestMode";
 import { ConfirmDialog } from "@/src/components/ConfirmDialog";
 import type { StudySetDetail } from "@/src/types/api";
 import type { StudyCardItem } from "@/src/lib/studyLogic";
 import { practiceCards } from "@/src/lib/quizFormat";
 import { StudyCoverageReport, studyTopicHeadings } from "./StudyCoverageReport";
-import { LearningVideos } from "./LearningVideos";
+import { LearningVideos, LearningVideosSkeleton } from "./LearningVideos";
 import { PublishControl } from "./PublishControl";
 
 interface StudySetViewProps {
@@ -31,6 +32,8 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
   const [detail, setDetail] = useState<StudySetDetail | null>(null);
   const topicHeadings = studyTopicHeadings(detail?.set.coverage);
   const [loading, setLoading] = useState(true);
+  const showLoading = useSkeletonLoading(loading);
+  const showPreferencesLoading = useSkeletonLoading(!preferences);
   const [errorMessage, setErrorMessage] = useState("");
   const [showDefinitions, setShowDefinitions] = useState(false);
   const [revealedCardIds, setRevealedCardIds] = useState<Set<string>>(() => new Set());
@@ -240,13 +243,8 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
     }
   }
 
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="h-12 w-72 max-w-full animate-pulse rounded-xl bg-slate-200 dark:bg-[#141926]" />
-        <div className="h-80 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#141926]" />
-      </div>
-    );
+  if (showLoading) {
+    return <StudySetSkeleton mode={mode} />;
   }
 
   if (errorMessage || !detail) {
@@ -255,6 +253,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
         <p className="text-sm font-medium text-red-700 dark:text-red-300">
           {errorMessage || "Study set not found."}
         </p>
+        <button type="button" onClick={() => void loadSet()} className="mr-2 mt-4 rounded-xl bg-[#494bd2] px-4 py-2 text-sm font-semibold text-white">Try again</button>
         <button
           type="button"
           onClick={() => onNavigate("/library")}
@@ -267,7 +266,7 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
   }
 
   return (
-    <div className="space-y-6">
+    <div className="skeleton-content space-y-6">
       <div className="flex flex-col items-start justify-between gap-4 sm:flex-row">
         <div className="min-w-0 sm:flex-1">
           <h1 className="wrap-anywhere text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
@@ -370,16 +369,16 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
       </div>
 
       <div id="study-panel-flashcards" role="tabpanel" aria-labelledby="study-tab-flashcards" hidden={mode !== "flashcards"}>
-        {mode === "flashcards" && (preferences ? <FlashcardViewer cards={detail.cards} preferences={preferences} /> :
-          <ListSkeleton label="Loading study preferences…" />)}
+        {mode === "flashcards" && (!showPreferencesLoading && preferences ? <FlashcardViewer cards={detail.cards} preferences={preferences} /> :
+          <FlashcardViewerSkeleton />)}
       </div>
       <div id="study-panel-test" role="tabpanel" aria-labelledby="study-tab-test" hidden={mode !== "test"}>
-        {preferences ? <AssessmentSession key={detail.set.updatedAt} setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
+        {!showPreferencesLoading && preferences ? <AssessmentSession key={detail.set.updatedAt} setId={setId} title={detail.set.title} mode="test" active={mode === "test"}
             readyBank={detail.set.practiceQuizReady}
             practiceCardCount={practiceCards(detail.cards).length}
             savedQuestionCount={detail.set.savedFrom?.kind === "practice" ? detail.set.practiceQuestionCount : undefined}
             preferences={preferences} onBankPrepared={() => { void loadSet(true); }} onAttemptSaved={() => { void loadSet(true); }} /> :
-            <ListSkeleton label="Loading study preferences…" />}
+            <AssessmentOptionsSkeleton />}
       </div>
       <div id="study-panel-videos" role="tabpanel" aria-labelledby="study-tab-videos" hidden={mode !== "videos"}>
         {mode === "videos" && <LearningVideos key={setId} setId={setId}
@@ -635,4 +634,41 @@ export function StudySetView({ setId, mode, onNavigate, onOpenGenerate, matchBut
       />
     </div>
   );
+}
+
+function StudySetSkeleton({ mode }: { mode: StudySetViewProps["mode"] }) {
+  return <SkeletonFrame label="Loading study set" className="space-y-6">
+    <div className="flex flex-col items-start justify-between gap-4 sm:flex-row">
+      <div className="min-w-0 sm:flex-1">
+        <Skeleton className="h-8 w-64 max-w-full" />
+        <Skeleton className="mt-1.5 h-5 w-40" />
+      </div>
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        <Skeleton variant="rect" className="h-10 w-28" />
+        <Skeleton variant="rect" className="h-10 w-20" />
+        <Skeleton variant="rect" className="size-10" />
+      </div>
+    </div>
+    <div className="@container flex flex-wrap items-center gap-2 sm:gap-3">
+      <div className="grid min-w-[min(100%,24rem)] flex-1 grid-cols-2 gap-2 @min-[28rem]:grid-cols-3 sm:gap-3">
+        {Array.from({ length: 3 }, (_, index) => <Skeleton key={index} variant="rect" className="h-11 w-full" />)}</div>
+      <Skeleton variant="rect" className="h-11 min-w-24 flex-auto sm:flex-none" />
+    </div>{mode === "test" ? <AssessmentOptionsSkeleton /> : mode === "videos" ? <LearningVideosSkeleton /> : <>
+      <FlashcardViewerSkeleton />
+      <TermsSkeleton />
+    </>}</SkeletonFrame>;
+}
+
+function TermsSkeleton() {
+  return <div className="space-y-4 pt-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <Skeleton className="h-7 w-40" />
+      <div className="flex flex-wrap items-center gap-3"><Skeleton className="h-5 w-32" /><Skeleton variant="rect" className="h-9 w-28" /></div>
+    </div>
+    <div className="space-y-3">
+      {Array.from({ length: 6 }, (_, index) => <div key={index} className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#141926]">
+        <div className="flex items-start justify-between gap-2 sm:gap-4"><Skeleton className="h-6 w-1/2" /><div className="flex shrink-0 items-center gap-1"><Skeleton className="size-8" /><Skeleton className="size-8" /></div></div>
+      </div>)}
+    </div>
+  </div>;
 }
