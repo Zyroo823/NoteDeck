@@ -148,8 +148,8 @@ html:has(.assistant-frame) {
 .assistant-compose { padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px)); }
 
 @media (width < 48rem) {
-  /* Facebook's Android browser can report a bottom inset already occupied by system navigation. */
-  .assistant-frame:has(.mobile-navigation-dock[data-facebook-android]) {
+  /* Android uses viewport-fit=auto, so the browser already reserves system navigation space. */
+  html[data-android] .assistant-frame {
     --mobile-nav-bottom: 0px;
   }
 

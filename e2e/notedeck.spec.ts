@@ -293,20 +293,22 @@ test("9. 375px viewport dropdowns, horizontal overflow and scroll-aware navigati
   expect(await noOverflow()).toBe(true);
 });
 
-test("Facebook Android uses a compact mobile navigation inset", async ({ login, browser }) => {
+test("Android WebView without Facebook identifiers uses a compact navigation inset", async ({ login, browser }) => {
   const signedIn = await login("A");
   const context = await browser.newContext({
     baseURL: new URL(signedIn.url()).origin,
     storageState: await signedIn.context().storageState(),
     viewport: { width: 375, height: 667 },
-    userAgent: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0 Mobile [FBAN/FB4A;FBAV/500.0]",
+    userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 7; wv) AppleWebKit/537.36 Version/4.0 Chrome/120.0 Mobile Safari/537.36",
   });
   try {
     const page = await context.newPage();
     await page.goto("/");
     const dock = page.getByRole("navigation", { name: "Mobile navigation" });
-    await expect(dock).toHaveAttribute("data-facebook-android", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-android", "true");
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /viewport-fit=auto/);
     await expect(dock).toHaveCSS("padding-bottom", "0px");
+    await expect(dock).toHaveCSS("height", "73px");
     await expect(dock).toBeInViewport();
     await dock.getByRole("button", { name: "Menu" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
