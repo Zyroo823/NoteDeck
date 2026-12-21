@@ -233,6 +233,10 @@ test("pin limit, replies, soft delete and member reaction uniqueness", async () 
   changeGroupMessage(group, "member", ids[0], { action: "react", emoji: "👍" });
   changeGroupMessage(group, "member", ids[0], { action: "react", emoji: "❤️" });
   assert.deepEqual(group.messages![0].reactions, [{ userId: "member", emoji: "❤️" }]);
+  assert.deepEqual(groupMessages(db, group, "owner").messages[0].reactions, [{ emoji: "❤️", names: ["Member"], own: false }]);
+  group.memberIds = ["owner"];
+  assert.deepEqual(groupMessages(db, group, "owner").messages[0].reactions, [{ emoji: "❤️", names: ["Former member"], own: false }]);
+  group.memberIds = ["owner", "member"];
   assert.equal(groupMessages(db, group, "member").messages.at(-1)?.reply?.senderName, "Owner");
   assert.equal(groupMessages(db, group, "member").messages.at(-1)?.reply?.text, "Message");
   assert.throws(() => changeGroupMessage(group, "member", ids[0], "delete"), /Only the sender or group owner/);

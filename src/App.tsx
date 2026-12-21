@@ -76,6 +76,14 @@ function isKnownPath(pathname: string): boolean {
     /^\/(?:sets\/[^/]+(?:\/(?:edit|match|sprint))?|guides\/[^/]+|folders\/[^/]+|study-groups\/[^/]+|discover\/(?:users|flashcards|practice|mock)\/[^/]+)$/.test(pathname);
 }
 
+function protectedPath(path: string): boolean {
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return false;
+  const { pathname, origin } = new URL(path, window.location.origin);
+  if (origin !== window.location.origin) return false;
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  return isKnownPath(normalized) && !["/", "/login", "/signup", "/privacy", "/terms", "/cookies"].includes(normalized);
+}
+
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -212,6 +220,27 @@ export default function App() {
 
   const parsedUrl = new URL(currentPath, "http://localhost");
   const pathname = parsedUrl.pathname.replace(/\/+$/, "") || "/";
+  const returnTo = parsedUrl.searchParams.get("returnTo");
+  useLayoutEffect(() => {
+    if (checkingAuth) return;
+    function replace(path: string) {
+      window.history.replaceState(window.history.state, "", path);
+      setCurrentPath(path);
+    }
+    if (!user && protectedPath(currentPath)) {
+      try { sessionStorage.setItem("notedeck-return-to", currentPath); } catch { /* URL still preserves the destination. */ }
+      setAuthMode("login");
+      replace(`/login?returnTo=${encodeURIComponent(currentPath)}`);
+    } else if (user && ["/", "/login", "/signup"].includes(pathname)) {
+      let destination = returnTo;
+      try {
+        destination ||= sessionStorage.getItem("notedeck-return-to");
+        sessionStorage.removeItem("notedeck-return-to");
+      } catch { /* Use the URL destination when storage is unavailable. */ }
+      if (destination && protectedPath(destination)) replace(destination);
+      else if (pathname !== "/") replace("/");
+    }
+  }, [checkingAuth, user, currentPath, pathname, returnTo]);
   const groupMatch = pathname.match(/^\/study-groups\/([^/]+)$/);
   const groupView = parsedUrl.searchParams.get("view") === "chat" ? "chat" : "overview";
   const legacyMatchId = pathname === "/games" ? parsedUrl.searchParams.get("setId") : null;
@@ -260,13 +289,10 @@ export default function App() {
         onToggleTheme={toggleTheme}
         onSwitchMode={(nextMode) => {
           setAuthMode(nextMode);
-          navigate(nextMode === "signup" ? "/signup" : "/login");
+          navigate(`${nextMode === "signup" ? "/signup" : "/login"}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`);
         }}
         onAuthenticated={(authedUser) => {
           setUser(authedUser);
-          if (currentPath.startsWith("/login") || currentPath.startsWith("/signup")) {
-            navigate("/");
-          }
         }}
       />
     );

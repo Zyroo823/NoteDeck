@@ -113,6 +113,7 @@ html[data-reduce-motion="true"] *::after {
    The desktop rail and mobile navigation dock keep page actions clear. */
 .assistant-frame {
   --mobile-nav-content-height: 4.5rem;
+  --mobile-nav-bottom: env(safe-area-inset-bottom, 0px);
   --assistant-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
   --assistant-right: calc(1rem + env(safe-area-inset-right, 0px));
   --assistant-lift: 0px;
@@ -147,8 +148,13 @@ html:has(.assistant-frame) {
 .assistant-compose { padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px)); }
 
 @media (width < 48rem) {
+  /* Facebook's Android browser can report a bottom inset already occupied by system navigation. */
+  .assistant-frame:has(.mobile-navigation-dock[data-facebook-android]) {
+    --mobile-nav-bottom: 0px;
+  }
+
   .assistant-frame:has(.mobile-navigation-dock) > .assistant-page {
-    height: calc(100dvh - var(--mobile-nav-content-height) - 1px - env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - var(--mobile-nav-content-height) - 1px - var(--mobile-nav-bottom));
     overflow: auto;
     scroll-padding-top: 5rem;
   }

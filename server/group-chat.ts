@@ -76,7 +76,7 @@ export function groupMessages(db: DatabaseState, group: StudyGroupRecord, viewer
       ...(message.replyToId ? { reply: quote(message.replyToId) } : {}),
       reactions: GROUP_REACTIONS.flatMap(emoji => {
         const reactors = (message.reactions ?? []).filter(reaction => reaction.emoji === emoji);
-        return reactors.length ? [{ emoji, names: reactors.map(reaction => senderName(users.get(reaction.userId))),
+        return reactors.length ? [{ emoji, names: reactors.map(reaction => senderName(group.memberIds.includes(reaction.userId) ? users.get(reaction.userId) : undefined)),
           own: reactors.some(reaction => reaction.userId === viewerId) }] : [];
       }) };
   });

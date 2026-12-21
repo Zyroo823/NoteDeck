@@ -6,6 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+!.env.test.example
 .data/
 .aistudio/
 .superdesign/tmp/
+.build-*
+.scratch/
+.agents/skills/design-taste-frontend/
+playwright-report/
+test-results/

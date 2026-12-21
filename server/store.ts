@@ -452,10 +452,12 @@ export async function readScopedDb(token: string, scope: "notifications" | "grou
     order by ordinal
   `;
   state.studyGroups = groups.map(row => row.payload);
-  const senderIds = [...new Set(state.studyGroups.flatMap(group => (group.messages ?? []).map(message => message.senderId)))].filter(id => id !== userId);
-  if (senderIds.length) {
-    const senders = await database<{ payload: UserRecord }[]>`select payload from notedeck_private.users where record_id = any(${senderIds}::text[])`;
-    state.users.push(...senders.map(row => row.payload));
+  const participantIds = [...new Set(state.studyGroups.flatMap(group => [
+    ...group.memberIds, ...(group.messages ?? []).map(message => message.senderId),
+  ]))].filter(id => id !== userId);
+  if (participantIds.length) {
+    const participants = await database<{ payload: UserRecord }[]>`select payload from notedeck_private.users where record_id = any(${participantIds}::text[])`;
+    state.users.push(...participants.map(row => row.payload));
   }
   if (avatarTableAvailable) {
     const avatars = await database<{ user_id: string; avatar_url: string }[]>`

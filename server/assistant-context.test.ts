@@ -4,7 +4,7 @@ import { assistantRequestSchema, materialFromPath } from "../src/chatbot/assista
 import { ASSISTANT_CONTEXT_CHARS, buildAssistantContext } from "./assistant-context";
 import type { DatabaseState } from "./store";
 import { answerAssistantQuestion } from "./ai";
-import { answerGuestFaq, assistantKnowledge } from "../src/chatbot/knowledge";
+import { answerGuestFaq, answerKnownProductFaq, assistantKnowledge } from "../src/chatbot/knowledge";
 
 const now = "2026-11-20T00:00:00.000Z";
 const set = { id: "set-one", userId: "owner", folderId: null, title: "Biology", sourceType: "ai" as const, createdAt: now, updatedAt: now };
@@ -76,4 +76,45 @@ test("the assistant answers Study Points questions without calling Gemini", asyn
   assert.equal(fetch.mock.callCount(), 0);
   assert.match(assistantKnowledge, /How do I earn Study Points/);
   assert.doesNotMatch(answerGuestFaq("How can you get points on a coordinate plane?"), /verified Tests/);
+});
+
+test("the assistant knows the NoteDeck creator and current product FAQs without calling Gemini", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => { throw new Error("Known product help should not call Gemini"); });
+  for (const question of ["Who created NoteDeck?", "Who made this app?", "Who is your developer?"]) {
+    const answer = await answerAssistantQuestion(question, null, [], AbortSignal.timeout(500));
+    assert.match(answer, /John Mar Aledon/);
+    assert.match(answer, /Zyroo823/);
+    assert.equal(answerGuestFaq(question), answer);
+  }
+  for (const [question, expected] of [
+    ["How do I use Mock Test feedback and sound?", /Show answer feedback.*Rainy Night/],
+    ["How do I take a practice quiz?", /Custom question mix/],
+    ["How do I change my profile picture?", /JPG, PNG and WebP images up to 5 MB/],
+    ["How do I navigate NoteDeck on mobile?", /navigation slides away/],
+    ["How do I mute group message notifications?", /Mute group message notifications/],
+    ["How do I save another user's published set?", /independent private copy/],
+    ["How do likes and the Leaderboard work?", /cannot like your own sets/],
+  ] as const) {
+    const answer = await answerAssistantQuestion(question, null, [], AbortSignal.timeout(500));
+    assert.match(answer, expected);
+    assert.equal(answerGuestFaq(question), answer);
+    assert(assistantKnowledge.includes(answer));
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(answerKnownProductFaq("Who created my study set?"), undefined);
+  assert.equal(answerKnownProductFaq("Who is the owner of this group?"), undefined);
+});
+
+test("guest help routes common feature questions to the relevant FAQ", () => {
+  for (const [question, expected] of [
+    ["How do I upload a profile picture?", /Save photo/],
+    ["How do I mute my study group notifications?", /Mute group message notifications/],
+    ["How do I reply to a group chat message?", /quoted message/],
+    ["Can I publish my Mock Test?", /Each material type has its own visibility/],
+    ["Can I save someone else's published set?", /independent private copy/],
+    ["How do I report a published set?", /More options → Report/],
+    ["Can I like a published set?", /cannot like your own sets/],
+    ["How do I find published tests?", /title, tags or display name/],
+    ["How do I play Study Sprint?", /Campus Line/],
+  ] as const) assert.match(answerGuestFaq(question), expected, question);
 });

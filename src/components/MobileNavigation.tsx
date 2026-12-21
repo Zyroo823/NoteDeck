@@ -24,10 +24,13 @@ const dockButton = "flex min-h-14 min-w-0 flex-col items-center justify-center g
 const inactive = "text-slate-600 dark:text-slate-400";
 const active = "text-indigo-700 dark:text-indigo-300";
 const iconPill = "grid h-8 w-14 max-w-full place-items-center rounded-full";
+const facebookAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent) && /FBAN|FBAV|FB_IAB/i.test(navigator.userAgent);
 
 export function MobileNavigation({ folders, foldersFailed, currentPath, onNavigate, searchQuery, user, onOpenPanel, createActions }: MobileNavigationProps) {
   const assistant = useContext(AssistantLauncherContext);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [scrollHidden, setScrollHidden] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const pathname = new URL(currentPath, "https://notedeck.local").pathname;
@@ -52,6 +55,35 @@ export function MobileNavigation({ folders, foldersFailed, currentPath, onNaviga
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, []);
 
+  useEffect(() => {
+    const scroller = navRef.current?.closest<HTMLElement>(".assistant-page");
+    if (!scroller) return;
+    const mobile = window.matchMedia("(max-width: 47.999rem)");
+    let previous = scroller.scrollTop;
+    let timer: number | undefined;
+    function show() {
+      window.clearTimeout(timer);
+      setScrollHidden(false);
+    }
+    function onScroll() {
+      const top = scroller!.scrollTop;
+      const down = top > previous;
+      previous = top;
+      if (!mobile.matches || !down || top <= 0) { show(); return; }
+      setScrollHidden(true);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(show, 180);
+    }
+    setScrollHidden(false);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    mobile.addEventListener("change", show);
+    return () => {
+      window.clearTimeout(timer);
+      scroller.removeEventListener("scroll", onScroll);
+      mobile.removeEventListener("change", show);
+    };
+  }, [currentPath]);
+
   function close() {
     dialogRef.current?.close();
   }
@@ -63,7 +95,7 @@ export function MobileNavigation({ folders, foldersFailed, currentPath, onNaviga
 
   return (
     <div className="md:hidden">
-      <nav aria-label="Mobile navigation" className="mobile-navigation-dock fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] pl-[max(.5rem,env(safe-area-inset-left))] pr-[max(.5rem,env(safe-area-inset-right))] shadow-[0_-8px_28px_rgba(15,23,42,.06)] backdrop-blur-xl dark:border-slate-800 dark:bg-[#141926]/95 dark:shadow-[0_-8px_28px_rgba(0,0,0,.18)]">
+      <nav ref={navRef} data-facebook-android={facebookAndroid || undefined} aria-label="Mobile navigation" className={`mobile-navigation-dock fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[var(--mobile-nav-bottom)] pl-[max(.5rem,env(safe-area-inset-left))] pr-[max(.5rem,env(safe-area-inset-right))] shadow-[0_-8px_28px_rgba(15,23,42,.06)] backdrop-blur-xl dark:border-slate-800 dark:bg-[#141926]/95 dark:shadow-[0_-8px_28px_rgba(0,0,0,.18)] motion-safe:transition-transform motion-safe:duration-150 ${scrollHidden && !panel ? "translate-y-full" : "translate-y-0"}`}>
         <div className="mx-auto grid h-[var(--mobile-nav-content-height)] max-w-lg grid-cols-5 items-center gap-1">
           <a href="/" aria-current={pathname === "/" ? "page" : undefined}
             onClick={(event) => {
