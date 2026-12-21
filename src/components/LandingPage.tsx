@@ -25,7 +25,6 @@ const features = [
 function FeatureSlideshow({ reduceMotion }: { reduceMotion: boolean }) {
   const [slide, setSlide] = useState({ active: 0, requested: 0, cycle: 0, loaded: [] as number[] });
   const [playing, setPlaying] = useState(!reduceMotion);
-  const [hovered, setHovered] = useState(false);
   const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [touching, setTouching] = useState(false);
   const [inView, setInView] = useState(false);
@@ -34,7 +33,7 @@ function FeatureSlideshow({ reduceMotion }: { reduceMotion: boolean }) {
   const touchStart = useRef<{ id: number; x: number; y: number; swipe: boolean } | null>(null);
   const active = slide.active;
   const next = (active + 1) % features.length;
-  const running = playing && inView && tabVisible && !hovered && !keyboardFocused && !touching &&
+  const running = playing && inView && tabVisible && !keyboardFocused && !touching &&
     slide.requested === active && slide.loaded.includes(active);
   const control = `landing-carousel-control grid size-11 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-[#141926] dark:text-slate-200 ${focus}`;
 
@@ -78,7 +77,6 @@ function FeatureSlideshow({ reduceMotion }: { reduceMotion: boolean }) {
 
   function startTouch(event: TouchEvent<HTMLElement>) {
     setKeyboardFocused(false);
-    setHovered(false);
     setTouching(true);
     if (touchStart.current) {
       touchStart.current.swipe = false;
@@ -103,7 +101,6 @@ function FeatureSlideshow({ reduceMotion }: { reduceMotion: boolean }) {
   return (
     <section ref={sectionRef} id="features" data-reveal aria-labelledby="features-heading" aria-describedby="features-keyboard-help" aria-roledescription="carousel"
       tabIndex={0} data-playing={running} className={`landing-feature-carousel scroll-mt-6 border-t border-slate-200 py-10 sm:py-14 dark:border-slate-800 ${focus}`}
-      onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(true); }} onPointerLeave={(event) => { if (event.pointerType === "mouse") setHovered(false); }}
       onPointerDown={() => setKeyboardFocused(false)} onTouchStart={startTouch} onTouchEnd={endTouch} onTouchCancel={(event) => endTouch(event, true)}
       onFocus={(event) => setKeyboardFocused(event.target.matches(":focus-visible"))}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocused(false); }}
