@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { ImagePlus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { Trash2 } from "lucide-react";
 import type { AuthUser } from "../types/api";
 import { ProfileAvatar } from "./ProfileAvatar";
 
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 const maxBytes = 5 * 1024 * 1024;
 const button = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B6CFA] disabled:opacity-50 dark:border-slate-700 dark:hover:bg-[#1C2336]";
+const fileInput = "block min-h-11 w-full min-w-0 rounded-xl border border-slate-300 p-2 text-sm focus-visible:ring-2 focus-visible:ring-[#5B6CFA] disabled:opacity-50 file:mr-2 file:rounded-lg file:border-0 file:bg-[#494bd2] file:px-3 file:py-2 file:font-semibold file:text-white dark:border-slate-700";
 
 export function ProfilePhotoEditor({ user, onUserUpdated, disabled = false }: {
   user: Pick<AuthUser, "name" | "avatarId" | "frameId" | "avatarUrl">;
@@ -89,21 +90,29 @@ export function ProfilePhotoEditor({ user, onUserUpdated, disabled = false }: {
   }
 
   const busy = disabled || pending;
+  function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    void choose(file);
+  }
+
   return <div className="space-y-4">
     <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
       <ProfileAvatar {...user} className="size-16 text-2xl" />
       <div className="min-w-0 flex-1 space-y-2">
-        <div className="flex flex-wrap gap-2">
-          <label className={`${button} relative focus-within:ring-2 focus-within:ring-[#5B6CFA] ${busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
-            <ImagePlus className="size-4" aria-hidden="true" /> Upload photo
-            <input type="file" accept="image/jpeg,image/png,image/webp"
-              className="absolute inset-0 h-full w-full cursor-inherit opacity-0" disabled={busy}
-              onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void choose(file); }} />
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="min-w-0 flex-1 basis-56 space-y-1 text-sm font-semibold">
+            <span>Upload photo</span>
+            <input type="file" accept="image/*" className={fileInput} disabled={busy} onChange={selectPhoto} />
           </label>
           {user.avatarUrl && <button type="button" className={button} disabled={busy} onClick={() => void save(true)}>
             <Trash2 className="size-4" aria-hidden="true" /> Remove photo
           </button>}
         </div>
+        <details className="text-sm">
+          <summary className="cursor-pointer py-2 font-medium text-[#3739aa] dark:text-indigo-300">Photo picker not opening? Browse files instead</summary>
+          <input type="file" aria-label="Browse files instead" className={fileInput} disabled={busy} onChange={selectPhoto} />
+        </details>
         <p className="text-sm text-slate-600 dark:text-slate-400">JPG, PNG or WebP · Up to 5 MB. Visible to your study groups.</p>
       </div>
     </div>

@@ -75,7 +75,7 @@ test("2. mock answer feedback and persistent sound selection", async ({ login })
 test("3. profile image upload and invalid file rejection", async ({ login }) => {
   const a = await login("A", true);
   await a.goto("/profile");
-  const input = a.locator('input[type="file"][accept="image/jpeg,image/png,image/webp"]');
+  const input = a.getByLabel("Upload photo", { exact: true });
   const rejection = a.getByRole("alert").getByText("Choose a JPG, PNG, or WebP image up to 5 MB.");
   await input.setInputFiles({ name: "bad.txt", mimeType: "text/plain", buffer: Buffer.from("not a photo") });
   await expect(rejection).toBeVisible();
@@ -95,8 +95,13 @@ test("3. profile image upload and invalid file rejection", async ({ login }) => 
     context.fillRect(0, 0, 32, 32);
     return canvas.toDataURL("image/png").split(",")[1];
   });
+  const mainChooserPromise = a.waitForEvent("filechooser");
+  await input.click({ position: { x: 30, y: 20 } });
+  await (await mainChooserPromise).setFiles([]);
+  await a.getByText("Photo picker not opening? Browse files instead").click();
+  const fallbackInput = a.getByLabel("Browse files instead", { exact: true });
   const chooserPromise = a.waitForEvent("filechooser");
-  await input.click();
+  await fallbackInput.click({ position: { x: 30, y: 20 } });
   const chooser = await chooserPromise;
   await chooser.setFiles({ name: "valid.png", mimeType: "image/png", buffer: Buffer.from(validImage, "base64") });
   await expect(a.getByRole("img", { name: "Square photo preview" })).toBeVisible();
