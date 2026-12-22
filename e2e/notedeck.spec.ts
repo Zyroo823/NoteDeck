@@ -73,8 +73,8 @@ test("2. mock answer feedback and persistent sound selection", async ({ login })
 });
 
 test("3. profile image upload and invalid file rejection", async ({ login }) => {
-  const a = await login("A");
-  await a.goto("/settings");
+  const a = await login("A", true);
+  await a.goto("/profile");
   const input = a.locator('input[type="file"][accept="image/jpeg,image/png,image/webp"]');
   const rejection = a.getByRole("alert").getByText("Choose a JPG, PNG, or WebP image up to 5 MB.");
   await input.setInputFiles({ name: "bad.txt", mimeType: "text/plain", buffer: Buffer.from("not a photo") });
@@ -95,7 +95,10 @@ test("3. profile image upload and invalid file rejection", async ({ login }) => 
     context.fillRect(0, 0, 32, 32);
     return canvas.toDataURL("image/png").split(",")[1];
   });
-  await input.setInputFiles({ name: "valid.png", mimeType: "image/png", buffer: Buffer.from(validImage, "base64") });
+  const chooserPromise = a.waitForEvent("filechooser");
+  await input.click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({ name: "valid.png", mimeType: "image/png", buffer: Buffer.from(validImage, "base64") });
   await expect(a.getByRole("img", { name: "Square photo preview" })).toBeVisible();
   await a.getByRole("button", { name: "Save photo" }).click();
   await expect(a.getByText("Profile photo updated.", { exact: true })).toBeVisible();

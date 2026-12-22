@@ -12,7 +12,6 @@ export function ProfilePhotoEditor({ user, onUserUpdated, disabled = false }: {
   onUserUpdated: (user: AuthUser) => void;
   disabled?: boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [image, setImage] = useState<HTMLImageElement>();
   const [zoom, setZoom] = useState(1);
@@ -95,11 +94,12 @@ export function ProfilePhotoEditor({ user, onUserUpdated, disabled = false }: {
       <ProfileAvatar {...user} className="size-16 text-2xl" />
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex flex-wrap gap-2">
-          <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={busy}
-            onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void choose(file); }} />
-          <button type="button" className={button} disabled={busy} onClick={() => input.current?.click()}>
+          <label className={`${button} relative focus-within:ring-2 focus-within:ring-[#5B6CFA] ${busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
             <ImagePlus className="size-4" aria-hidden="true" /> Upload photo
-          </button>
+            <input type="file" accept="image/jpeg,image/png,image/webp"
+              className="absolute inset-0 h-full w-full cursor-inherit opacity-0" disabled={busy}
+              onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void choose(file); }} />
+          </label>
           {user.avatarUrl && <button type="button" className={button} disabled={busy} onClick={() => void save(true)}>
             <Trash2 className="size-4" aria-hidden="true" /> Remove photo
           </button>}
